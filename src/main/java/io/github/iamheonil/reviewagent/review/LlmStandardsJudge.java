@@ -7,6 +7,7 @@ import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.rules.Rule;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class LlmStandardsJudge implements StandardsJudge {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LlmStandardsJudge.class);
 
     static final String SYSTEM = """
             너는 Java/Spring 코드 리뷰어다. 아래 [규칙] 목록에 있는 규칙만 근거로, [변경 코드]가 규칙을 어긴 곳을 찾는다.
@@ -37,19 +40,35 @@ public class LlmStandardsJudge implements StandardsJudge {
         if (candidateRules.isEmpty()) {
             return List.of();
         }
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().user(userPrompt(file, candidateRules));
+        BeanOutputConverter<Output> converter = new BeanOutputConverter<>(Output.class);
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
+                .user(userPrompt(file, candidateRules) + "\n" + converter.getFormat());
         if (model != null) {
             request = request.options(ChatOptions.builder().model(model));
         }
-        Output output = request
-                .call()
-                .entity(Output.class);
+        String raw = request.call().content();
+        log.debug("판정 원본 응답 {} (규칙 {}개, 모델 {}): {}", file.path(), candidateRules.size(), model, raw);
+        Output output;
+        try {
+            output = raw == null || raw.isBlank() ? null : converter.convert(raw);
+        } catch (RuntimeException e) {
+            // 작은 모델은 JSON 형식을 자주 어긴다. 원본을 남겨야 원인을 볼 수 있다
+            throw new IllegalStateException("모델 응답을 JSON 으로 읽지 못함: " + abbreviate(raw), e);
+        }
         if (output == null || output.findings() == null) {
             return List.of();
         }
         return output.findings().stream()
                 .map(f -> new Finding(f.ruleId(), file.path(), f.line(), f.message(), f.suggestion()))
                 .toList();
+    }
+
+    private static String abbreviate(String s) {
+        if (s == null) {
+            return "null";
+        }
+        String one = s.replace('\n', ' ');
+        return one.length() > 300 ? one.substring(0, 300) + "..." : one;
     }
 
     static String userPrompt(FileDiff file, List<Rule> rules) {

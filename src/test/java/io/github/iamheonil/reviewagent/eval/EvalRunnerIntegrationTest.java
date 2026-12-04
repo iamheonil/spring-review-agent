@@ -80,8 +80,10 @@ class EvalRunnerIntegrationTest {
     @Autowired EvalRunner runner;
 
     @Test
-    void 케이스를_모두_돌리고_측정표를_만든다() throws Exception {
-        Path report = runner.evaluate();
+    void 시작할_때_케이스를_모두_돌리고_측정표를_만든다() throws Exception {
+        // 앱 시작 시 실행된 결과를 본다. 규칙 색인보다 먼저 돌면 검색 규칙 0개로 "지적 0건"이 나오던 문제를 잡는다
+        Path report = runner.lastReport();
+        assertThat(report).isNotNull();
         String md = Files.readString(report, StandardCharsets.UTF_8);
         System.out.println(md);
 
@@ -90,5 +92,7 @@ class EvalRunnerIntegrationTest {
         assertThat(md).contains("| 02-system-out System.out 으로 로그 | 1 | 0 | 0 |");
         assertThat(md).contains("| 03-empty-catch 예외를 잡고 아무것도 안 함 | 0 | 1 [ERR-001] | 0 |");
         assertThat(md).doesNotContain("오류:");
+        assertThat(md).contains("(색인 12건)");
+        assertThat(md).doesNotContain("| 0 | 0 | 0 | O (NO_TESTS)");   // 검색된 규칙 0개 → LLM 지적 0개 패턴이 없어야 함
     }
 }

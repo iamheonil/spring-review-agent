@@ -97,3 +97,7 @@ review:
     mode: ${TESTS_MODE:process}
   github:
     webhook-secret: eval-only
+logging:
+  level:
+    # 측정할 때는 LLM 원본 응답까지 남긴다
+    io.github.iamheonil.reviewagent.review.LlmStandardsJudge: DEBUG

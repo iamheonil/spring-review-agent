@@ -63,6 +63,8 @@ public class EvalRunner implements ApplicationRunner {
     private final Path casesDir;
     private final Path outputDir;
     private final boolean exitAfterRun;
+    private final io.github.iamheonil.reviewagent.rules.RuleIndexer indexer;
+    private volatile Path lastReport;
     private final org.springframework.context.ConfigurableApplicationContext context;
 
     public EvalRunner(ReviewJobRepository jobs, ReviewPipeline pipeline, StepStore steps, LocalScmClient scm,
@@ -70,7 +72,8 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${eval.cases-dir:samples/cases}") String casesDir,
                       @Value("${eval.output-dir:eval-results}") String outputDir,
                       @Value("${eval.exit-after-run:true}") boolean exitAfterRun,
-                      org.springframework.context.ConfigurableApplicationContext context) {
+                      org.springframework.context.ConfigurableApplicationContext context,
+                      io.github.iamheonil.reviewagent.rules.RuleIndexer indexer) {
         this.jobs = jobs;
         this.pipeline = pipeline;
         this.steps = steps;
@@ -82,6 +85,12 @@ public class EvalRunner implements ApplicationRunner {
         this.outputDir = Path.of(outputDir);
         this.exitAfterRun = exitAfterRun;
         this.context = context;
+        this.indexer = indexer;
+    }
+
+    /** 마지막 측정 결과 파일. */
+    public Path lastReport() {
+        return lastReport;
     }
 
     @Override
@@ -95,6 +104,13 @@ public class EvalRunner implements ApplicationRunner {
     }
 
     public Path evaluate() {
+        String ruleset = properties.defaultRuleset();
+        int indexed = indexer.indexedCount(ruleset);
+        if (indexed == 0) {
+            // 규칙이 색인되지 않았으면 검색 결과가 0개라 LLM 을 부르지도 않고 "지적 0건"이 나온다. 조용히 넘어가지 않는다
+            throw new IllegalStateException("규칙 세트 " + ruleset + " 가 색인되지 않았습니다. rulesets 폴더와 임베딩 모델을 확인하세요");
+        }
+        log.info("규칙 세트 {}: 색인된 규칙 {}건으로 측정 시작", ruleset, indexed);
         List<EvalCase> cases = loadCases();
         // 같은 케이스를 다시 측정할 수 있게 이전 측정 작업을 지운다
         jdbc.sql("DELETE FROM review_job WHERE repository = :repo").param("repo", REPOSITORY).update();
@@ -120,7 +136,8 @@ public class EvalRunner implements ApplicationRunner {
             log.info("[{}] {} → 맞힘 {} / 놓침 {} / 잘못 {} ({} ms)", c.id(), c.title(), r.tp(), r.fn(), r.fp(), ms);
             results.add(r);
         }
-        return write(results);
+        lastReport = write(results);
+        return lastReport;
     }
 
     CaseResult score(EvalCase c, long jobId, long ms, String error) {
@@ -128,6 +145,8 @@ public class EvalRunner implements ApplicationRunner {
         VerifiedFindings verified = steps.load(jobId, "VERIFY", VerifiedFindings.class).orElse(new VerifiedFindings(List.of(), List.of()));
         JudgeResult judged = steps.load(jobId, "JUDGE", JudgeResult.class).orElse(new JudgeResult(List.of(), List.of(), Map.of()));
         TestsResult tests = steps.load(jobId, "TESTS", TestsResult.class).orElse(null);
+        int retrievedRules = steps.load(jobId, "RETRIEVE_RULES", io.github.iamheonil.reviewagent.review.StepResults.RetrievedRules.class)
+                .map(r -> r.byPath().values().stream().mapToInt(List::size).sum()).orElse(0);
         FailureAnalysis failure = steps.load(jobId, "FAILURE_ANALYSIS", FailureAnalysis.class).orElse(null);
 
         List<Finding> unmatched = new ArrayList<>(verified.kept());
@@ -161,7 +180,7 @@ public class EvalRunner implements ApplicationRunner {
         }
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
         return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
-                testCheck, ms, tiers, error);
+                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), verified.kept().size() + verified.dropped().size());
     }
 
     static Set<Integer> linesMatching(DiffResult diff, String path, String match) {
@@ -183,6 +202,7 @@ public class EvalRunner implements ApplicationRunner {
         md.append("# 측정 결과 ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))).append("\n\n");
         md.append("- 모델: ").append(modelDescription()).append('\n');
         md.append("- 테스트 실행: ").append(properties.tests().mode()).append('\n');
+        md.append("- 규칙 세트: ").append(properties.defaultRuleset()).append(" (색인 ").append(indexer.indexedCount(properties.defaultRuleset())).append("건)\n");
         md.append("- 케이스 ").append(results.size()).append("개, 총 ").append(totalMs / 1000).append("초\n\n");
         md.append("| 지표 | 값 |\n|---|---|\n");
         md.append("| 맞힌 지적 (정답 ").append(tp + fn).append("건 중) | ").append(tp).append(" |\n");
@@ -192,13 +212,16 @@ public class EvalRunner implements ApplicationRunner {
         md.append("| 정밀도 (맞힘 / 남긴 지적) | ").append(percent(tp, tp + fp)).append(" |\n");
         md.append("| 근거 검증으로 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
 
-        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 검증으로 뺌 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|\n");
+        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 검증으로 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (CaseResult r : results) {
             md.append("| ").append(r.evalCase().id()).append(" ").append(r.evalCase().title())
                     .append(" | ").append(r.tp())
                     .append(" | ").append(r.fn()).append(r.missed().isEmpty() ? "" : " " + r.missed())
                     .append(" | ").append(r.fp()).append(r.wrong().isEmpty() ? "" : " " + r.wrong())
                     .append(" | ").append(r.dropped())
+                    .append(" | ").append(r.retrievedRules())
+                    .append(" | ").append(r.rawFindings())
+                    .append(" | ").append(r.judgeFailures())
                     .append(" | ").append(r.testCheck())
                     .append(" | ").append(r.tiers().isEmpty() ? "-" : r.tiers())
                     .append(" | ").append(r.ms() / 1000.0).append("초")
@@ -246,8 +269,14 @@ public class EvalRunner implements ApplicationRunner {
         return path.substring(path.lastIndexOf('/') + 1);
     }
 
+    /**
+     * @param retrievedRules 파일별로 검색된 규칙 수의 합. 0 이면 LLM 을 부르지 않은 것
+     * @param judgeFailures  판정 실패(모델 응답을 못 읽음 등) 파일 수
+     * @param rawFindings    근거 검증 전 LLM 이 낸 지적 수
+     */
     record CaseResult(EvalCase evalCase, int tp, int fn, int fp, List<String> missed, List<String> wrong, int dropped,
-                      String testCheck, long ms, Map<String, Long> tiers, String error) {
+                      String testCheck, long ms, Map<String, Long> tiers, String error,
+                      int retrievedRules, int judgeFailures, int rawFindings) {
     }
 
 }

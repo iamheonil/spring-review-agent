@@ -64,7 +64,7 @@ FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → TESTS ─(계�
 사용자 입력을 SQL 문자열에 + 로 붙이면 SQL 인젝션이 생긴다. MyBatis 에서는 #{} 를 쓴다.
 ```
 
-- `적용`: `controller`, `service`, `repository`, `mapper-xml`, `dto`, `config`, `test`, `java`(Java 파일 전체), `all`
+- `적용`: `controller`, `service`, `repository`, `mapper-xml`, `dto`, `config`, `component`(그 밖의 Java 클래스), `test`, `java`(Java 파일 전체), `all`
 - `출처`: 리포트에 근거로 표시됩니다. 없으면 파일 이름을 씁니다.
 - 시작할 때 규칙을 임베딩하는데, 내용이 바뀐 규칙만 다시 임베딩하고 지워진 규칙은 뺍니다.
 

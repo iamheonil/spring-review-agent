@@ -7,7 +7,7 @@ Spring Boot / Spring Framework 프로젝트에서 흔히 쓰는 관례를 이 �
 
 ```markdown
 ## ID 규칙 제목
-- 적용: controller, service      (controller, service, repository, mapper-xml, dto, config, test, java, all)
+- 적용: controller, service      (controller, service, repository, mapper-xml, dto, config, component, test, java, all)
 - 출처: 우리팀 개발표준 v2.1 3.2절
 
 설명, 좋은 예 / 나쁜 예

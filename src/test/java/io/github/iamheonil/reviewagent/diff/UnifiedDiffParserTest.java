@@ -64,5 +64,6 @@ public class UnifiedDiffParserTest {
         assertThat(Layer.of("src/test/java/a/UserServiceTest.java")).isEqualTo(Layer.TEST);
         assertThat(Layer.of("a/UserResponse.java")).isEqualTo(Layer.DTO);
         assertThat(Layer.of("build.gradle")).isEqualTo(Layer.OTHER);
+        assertThat(Layer.of("a/PriceCalculator.java")).isEqualTo(Layer.COMPONENT);
     }
 }

@@ -15,12 +15,15 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 /**
  * 시작할 때 규칙 세트를 벡터 DB 와 맞춘다. 내용이 바뀐 규칙만 다시 임베딩하고, 지워진 규칙은 뺀다.
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)   // 측정(EvalRunner) 등 다른 시작 작업보다 먼저 색인해야 검색이 된다
 @ConditionalOnProperty(prefix = "review.index", name = "on-startup", havingValue = "true", matchIfMissing = true)
 public class RuleIndexer implements ApplicationRunner {
 
@@ -41,6 +44,11 @@ public class RuleIndexer implements ApplicationRunner {
         for (String ruleset : rules.rulesetNames()) {
             sync(ruleset);
         }
+    }
+
+    public int indexedCount(String ruleset) {
+        return jdbc.sql("SELECT count(*) FROM rule_index WHERE ruleset = :ruleset")
+                .param("ruleset", ruleset).query(Integer.class).single();
     }
 
     public void sync(String ruleset) {

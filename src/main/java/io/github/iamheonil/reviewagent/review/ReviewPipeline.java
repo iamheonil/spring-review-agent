@@ -100,7 +100,9 @@ public class ReviewPipeline {
         RetrievedRules retrieved = steps.run(job.id(), "RETRIEVE_RULES", RetrievedRules.class, () -> {
             Map<String, List<Rule>> byPath = new LinkedHashMap<>();
             for (FileDiff file : diff.files()) {
-                byPath.put(file.path(), retriever.retrieve(ruleset, file, properties.topK()));
+                List<Rule> found = retriever.retrieve(ruleset, file, properties.topK());
+                log.info("작업 {} {}: 검색된 규칙 {}개 {}", job.id(), file.path(), found.size(), found.stream().map(Rule::id).toList());
+                byPath.put(file.path(), found);
             }
             return new RetrievedRules(byPath);
         });

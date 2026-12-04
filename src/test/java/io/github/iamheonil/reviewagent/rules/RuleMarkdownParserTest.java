@@ -35,6 +35,9 @@ class RuleMarkdownParserTest {
         assertThat(ctrl.body()).contains("설명 본문").contains("## 코드 안의 샵은 제목이 아니다");
         assertThat(ctrl.appliesTo(Layer.CONTROLLER)).isTrue();
         assertThat(ctrl.appliesTo(Layer.SERVICE)).isFalse();
+        Rule javaRule = new Rule("team", "DI-001", "t", java.util.Set.of("java"), "b", "s");
+        assertThat(javaRule.appliesTo(Layer.COMPONENT)).as("@Component 같은 일반 클래스도 Java 규칙 대상").isTrue();
+        assertThat(javaRule.appliesTo(Layer.MAPPER_XML)).isFalse();
 
         Rule sql = rules.get(1);
         assertThat(sql.id()).isEqualTo("SQL-001");

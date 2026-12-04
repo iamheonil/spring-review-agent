@@ -4,7 +4,11 @@ import java.util.Locale;
 
 /** 파일 경로로 추정한 계층. 규칙의 "적용" 대상과 맞춰 보는 데 쓴다. */
 public enum Layer {
-    CONTROLLER, SERVICE, REPOSITORY, MAPPER_XML, DTO, CONFIG, TEST, OTHER;
+    CONTROLLER, SERVICE, REPOSITORY, MAPPER_XML, DTO, CONFIG, TEST,
+    /** 위에 해당하지 않는 Java 클래스 (@Component, 유틸 등) */
+    COMPONENT,
+    /** Java 가 아닌 파일 */
+    OTHER;
 
     public static Layer of(String path) {
         String p = path.toLowerCase(Locale.ROOT);
@@ -33,7 +37,7 @@ public enum Layer {
         if (name.endsWith("config.java") || name.endsWith("configuration.java")) {
             return CONFIG;
         }
-        return OTHER;
+        return COMPONENT;
     }
 
     public String key() {

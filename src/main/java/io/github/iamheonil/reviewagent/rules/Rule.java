@@ -12,7 +12,7 @@ import io.github.iamheonil.reviewagent.diff.Layer;
 /**
  * 표준 규칙 하나.
  *
- * @param appliesTo 적용 계층 (controller, service, repository, mapper-xml, dto, config, test, other) 또는 all
+ * @param appliesTo 적용 계층 (controller, service, repository, mapper-xml, dto, config, component, test, other), java 또는 all
  * @param source    근거 문서 위치 (예: "개발표준 3.2절", 파일명)
  */
 public record Rule(String ruleset, String id, String title, Set<String> appliesTo, String body, String source) {
