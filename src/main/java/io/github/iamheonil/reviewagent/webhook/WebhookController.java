@@ -1,0 +1,72 @@
+package io.github.iamheonil.reviewagent.webhook;
+
+import java.util.Map;
+import java.util.Set;
+
+import io.github.iamheonil.reviewagent.ReviewProperties;
+import io.github.iamheonil.reviewagent.job.NewReviewJob;
+import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * PR 웹훅을 받아 작업 큐에 넣고 바로 202 를 돌려준다.
+ * 실제 리뷰는 {@link io.github.iamheonil.reviewagent.job.ReviewJobWorker} 가 따로 처리한다.
+ * GitHub 와 Gitea 는 pull_request 이벤트 형식이 같아서 같은 엔드포인트로 받는다.
+ */
+@RestController
+public class WebhookController {
+
+    private static final Logger log = LoggerFactory.getLogger(WebhookController.class);
+    private static final Set<String> REVIEW_ACTIONS = Set.of("opened", "synchronize", "synchronized", "reopened");
+
+    private final WebhookSignatureVerifier verifier;
+    private final ReviewJobRepository jobs;
+    private final JsonMapper jsonMapper;
+
+    public WebhookController(ReviewProperties properties, ReviewJobRepository jobs, JsonMapper jsonMapper) {
+        this.verifier = new WebhookSignatureVerifier(properties.github().webhookSecret());
+        this.jobs = jobs;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @PostMapping("/webhooks/github")
+    public ResponseEntity<Map<String, Object>> receive(
+            @RequestHeader(value = "X-GitHub-Event", required = false) String githubEvent,
+            @RequestHeader(value = "X-Gitea-Event", required = false) String giteaEvent,
+            @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
+            @RequestBody byte[] payload) {
+
+        if (!verifier.isValid(payload, signature)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "invalid signature"));
+        }
+        String event = githubEvent != null ? githubEvent : giteaEvent;
+        if (!"pull_request".equals(event)) {
+            return ResponseEntity.accepted().body(Map.of("ignored", "event " + event));
+        }
+
+        JsonNode root = jsonMapper.readTree(payload);
+        String action = root.path("action").asString();
+        if (!REVIEW_ACTIONS.contains(action)) {
+            return ResponseEntity.accepted().body(Map.of("ignored", "action " + action));
+        }
+
+        NewReviewJob job = new NewReviewJob(
+                root.path("repository").path("full_name").asString(),
+                root.path("pull_request").path("number").asInt(),
+                root.path("pull_request").path("head").path("sha").asString());
+
+        boolean created = jobs.enqueue(job);
+        log.info("PR 웹훅 수신 {}#{} ({}) → {}", job.repository(), job.prNumber(), job.headSha(),
+                created ? "큐 등록" : "이미 등록됨");
+        return ResponseEntity.accepted().body(Map.of("queued", created));
+    }
+}

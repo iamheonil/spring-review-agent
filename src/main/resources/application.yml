@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: spring-review-agent
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/review}
+    username: ${DB_USER:review}
+    password: ${DB_PASSWORD:review}
+  ai:
+    model:
+      # local 프로필: 채팅·임베딩 모두 Ollama (인터넷 없이 동작)
+      chat: ollama
+      embedding: ollama
+    ollama:
+      base-url: ${OLLAMA_URL:http://localhost:11434}
+      init:
+        pull-model-strategy: when_missing
+      chat:
+        options:
+          model: ${CHAT_MODEL:qwen2.5-coder:7b}
+          temperature: 0.0
+      embedding:
+        options:
+          model: ${EMBEDDING_MODEL:bge-m3}
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        dimensions: ${EMBEDDING_DIMENSIONS:1024}
+        distance-type: cosine_distance
+        index-type: hnsw
+
+review:
+  rulesets-dir: ${RULESETS_DIR:rulesets}
+  default-ruleset: ${DEFAULT_RULESET:spring-common}
+  # 저장소별로 다른 규칙 세트를 쓰려면:
+  # repositories:
+  #   my-org/billing-api: billing-standard
+  top-k: 6
+  max-attempts: 3
+  max-files: 30
+  poll-interval: 5s
+  github:
+    api-url: ${GITHUB_API_URL:https://api.github.com}
+    token: ${GITHUB_TOKEN:}
+    webhook-secret: ${WEBHOOK_SECRET:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+# cloud 프로필: 판정만 외부 API(Claude), 임베딩은 그대로 로컬
+spring:
+  config:
+    activate:
+      on-profile: cloud
+  ai:
+    model:
+      chat: anthropic
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      chat:
+        options:
+          model: ${CHAT_MODEL:claude-sonnet-5-5}
+          temperature: 0.0

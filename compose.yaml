@@ -1,0 +1,48 @@
+# docker compose up 한 번으로 DB, 로컬 모델(Ollama), 에이전트를 같이 띄운다.
+# 인터넷이 막힌 환경에서는 이미지와 모델을 미리 받아 두면 그대로 동작한다.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: review
+      POSTGRES_USER: review
+      POSTGRES_PASSWORD: review
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U review -d review"]
+      interval: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:0.12.6
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+  agent:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/review
+      OLLAMA_URL: http://ollama:11434
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5-coder:7b}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?WEBHOOK_SECRET 를 설정하세요}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./rulesets:/app/rulesets:ro
+
+volumes:
+  pgdata:
+  ollama:
