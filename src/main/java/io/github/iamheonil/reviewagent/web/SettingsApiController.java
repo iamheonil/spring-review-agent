@@ -107,7 +107,7 @@ public class SettingsApiController {
             long ms = (System.nanoTime() - started) / 1_000_000;
             return ResponseEntity.ok(Map.of("ok", true, "model", s.activeModel(), "answer", abbreviate(answer), "ms", ms));
         } catch (RuntimeException e) {
-            log.info("연결 테스트 실패 {}: {}", s.provider(), e.toString());
+            log.info("연결 테스트 실패 {}: {}", s.provider(), rootMessage(e));
             return ResponseEntity.ok(Map.of("ok", false, "model", String.valueOf(s.activeModel()), "error", abbreviate(rootMessage(e))));
         }
     }

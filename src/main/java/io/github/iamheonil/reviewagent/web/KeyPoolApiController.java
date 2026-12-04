@@ -146,7 +146,7 @@ public class KeyPoolApiController {
             long ms = (System.nanoTime() - started) / 1_000_000;
             return ResponseEntity.ok(Map.of("ok", true, "model", model, "answer", abbreviate(answer), "ms", ms));
         } catch (RuntimeException e) {
-            log.info("예비 키 연결 테스트 실패 {}: {}", key.label(), e.toString());
+            log.info("예비 키 연결 테스트 실패 {}: {}", key.label(), rootMessage(e));
             return ResponseEntity.ok(Map.of("ok", false, "model", String.valueOf(model), "error", abbreviate(rootMessage(e))));
         }
     }
