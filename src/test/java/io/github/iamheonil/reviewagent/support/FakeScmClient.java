@@ -49,6 +49,14 @@ public class FakeScmClient implements ScmClient {
         }
     }
 
+    /** PR 번호로 직접 리뷰할 때 돌려줄 head 커밋 */
+    public volatile String headSha = "feedbee";
+
+    @Override
+    public String headSha(String repository, int prNumber) {
+        return headSha;
+    }
+
     @Override
     public String pullRequestUrl(String repository, int prNumber) {
         return "https://github.com/" + repository + "/pull/" + prNumber;

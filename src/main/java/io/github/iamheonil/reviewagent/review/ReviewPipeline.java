@@ -17,7 +17,10 @@ import io.github.iamheonil.reviewagent.diff.UnifiedDiffParser;
 import io.github.iamheonil.reviewagent.impact.CallGraphBuilder;
 import io.github.iamheonil.reviewagent.impact.ImpactAnalyzer;
 import io.github.iamheonil.reviewagent.impact.ImpactResult;
+import io.github.iamheonil.reviewagent.ai.AiSettings;
+import io.github.iamheonil.reviewagent.ai.AiSettingsService;
 import io.github.iamheonil.reviewagent.job.ReviewJob;
+import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.StepStore;
 import io.github.iamheonil.reviewagent.notify.SlackNotifier;
 import io.github.iamheonil.reviewagent.report.ReportFormatter;
@@ -66,10 +69,15 @@ public class ReviewPipeline {
     private final SlackNotifier slack;
     private final StepStore steps;
     private final ReviewProperties properties;
+    private final ReviewJobRepository jobs;
+    private final AiSettingsService aiSettings;
 
     public ReviewPipeline(ScmClient scm, RuleRetriever retriever, RuleRepository rules, StandardsJudge judge,
                           FailureAnalyzer failureAnalyzer, FindingChecker checker, TestRunner testRunner, ModelRouter router,
-                          SlackNotifier slack, StepStore steps, ReviewProperties properties) {
+                          SlackNotifier slack, StepStore steps, ReviewProperties properties,
+                          ReviewJobRepository jobs, AiSettingsService aiSettings) {
+        this.jobs = jobs;
+        this.aiSettings = aiSettings;
         this.scm = scm;
         this.retriever = retriever;
         this.rules = rules;
@@ -84,14 +92,21 @@ public class ReviewPipeline {
     }
 
     public PublishResult run(ReviewJob job) {
+        return run(job, scm);
+    }
+
+    /** scm 을 바꿔 끼워 돌린다. 측정은 샘플 앱을 쓰는 LocalScmClient 로 돌린다. */
+    public PublishResult run(ReviewJob job, ScmClient scm) {
+        AiSettings ai = aiSettings.current();
+        jobs.recordModel(job.id(), ai.provider().name(), ai.routingEnabled() ? ai.lightModel() + " / " + ai.heavyModel() : ai.activeModel());
         String ruleset = properties.rulesetFor(job.repository());
         Path workspace = Path.of(properties.workspaceDir()).resolve("job-" + job.id());
 
-        DiffResult diff = steps.run(job.id(), "FETCH_DIFF", DiffResult.class, () -> fetchDiff(job));
+        DiffResult diff = steps.run(job.id(), "FETCH_DIFF", DiffResult.class, () -> fetchDiff(scm, job));
 
         ImpactStep impact = steps.run(job.id(), "IMPACT", ImpactStep.class, () -> {
             try {
-                ensureWorkspace(job, workspace);
+                ensureWorkspace(scm, job, workspace);
                 return new ImpactStep(ImpactAnalyzer.analyze(CallGraphBuilder.build(workspace), diff.files()), null);
             } catch (RuntimeException e) {
                 log.warn("작업 {} 영향도 분석 생략: {}", job.id(), e.toString());
@@ -121,7 +136,7 @@ public class ReviewPipeline {
         VerifiedFindings verified = steps.run(job.id(), "RECHECK", VerifiedFindings.class,
                 () -> recheck(job, ruleset, diff, cited));
 
-        TestsResult tests = steps.run(job.id(), "TESTS", TestsResult.class, () -> runTests(job, workspace, impact));
+        TestsResult tests = steps.run(job.id(), "TESTS", TestsResult.class, () -> runTests(scm, job, workspace, impact));
 
         FailureAnalysis failure = tests.status() == TestStatus.FAILED
                 ? steps.run(job.id(), "FAILURE_ANALYSIS", FailureAnalysis.class, () -> {
@@ -141,7 +156,7 @@ public class ReviewPipeline {
             String url = scm.upsertComment(job.repository(), job.prNumber(), ReportFormatter.MARKER, body);
             log.info("작업 {} 리포트 등록: {} (지적 {}건, 제외 {}건, 테스트 {})", job.id(), url,
                     verified.kept().size(), verified.dropped().size(), tests.status());
-            return new PublishResult(url, verified.kept().size());
+            return new PublishResult(url, verified.kept().size(), body);
         });
 
         if (slack.enabled()) {
@@ -215,12 +230,12 @@ public class ReviewPipeline {
      * 관련 테스트를 돌리고, 실패하면 실패한 테스트만 다시 돌린다.
      * 다시 돌려서 통과하면 코드 문제가 아니라 불안정한 테스트(flaky)로 보고, 끝까지 실패하면 원인 분석으로 넘긴다.
      */
-    private TestsResult runTests(ReviewJob job, Path workspace, ImpactStep impact) {
+    private TestsResult runTests(ScmClient scm, ReviewJob job, Path workspace, ImpactStep impact) {
         if (!properties.tests().enabled()) {
             return new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "테스트 실행 꺼짐 (review.tests.mode=off)");
         }
         try {
-            ensureWorkspace(job, workspace);
+            ensureWorkspace(scm, job, workspace);
             List<String> classes = RelatedTestFinder.find(workspace, impact.result().affectedTypes());
             if (classes.isEmpty()) {
                 return new TestsResult(TestStatus.NO_TESTS, List.of(), List.of(), List.of(), "바뀐 코드를 참조하는 테스트가 없습니다");
@@ -250,7 +265,7 @@ public class ReviewPipeline {
         return !failingClasses.isEmpty() && failingClasses.stream().noneMatch(c -> c.startsWith("("));
     }
 
-    private void ensureWorkspace(ReviewJob job, Path workspace) {
+    private void ensureWorkspace(ScmClient scm, ReviewJob job, Path workspace) {
         if (Files.isDirectory(workspace.resolve(".git"))) {
             return;
         }
@@ -258,7 +273,7 @@ public class ReviewPipeline {
         scm.checkout(job.repository(), job.headSha(), workspace);
     }
 
-    private DiffResult fetchDiff(ReviewJob job) {
+    private DiffResult fetchDiff(ScmClient scm, ReviewJob job) {
         List<FileDiff> all = UnifiedDiffParser.parse(scm.fetchDiff(job.repository(), job.prNumber()));
         List<FileDiff> reviewable = new ArrayList<>();
         List<String> skipped = new ArrayList<>();

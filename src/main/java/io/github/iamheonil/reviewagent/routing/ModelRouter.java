@@ -1,10 +1,14 @@
 package io.github.iamheonil.reviewagent.routing;
 
 import java.util.Set;
+import java.util.function.Supplier;
 
 import io.github.iamheonil.reviewagent.ReviewProperties;
 import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.diff.Layer;
+import io.github.iamheonil.reviewagent.ai.AiSettings;
+import io.github.iamheonil.reviewagent.ai.AiSettingsService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,18 +27,39 @@ public class ModelRouter {
 
     private static final Set<Layer> LOGIC_LAYERS = Set.of(Layer.SERVICE, Layer.REPOSITORY, Layer.MAPPER_XML);
 
-    private final ReviewProperties.Models models;
+    private final Supplier<ReviewProperties.Models> models;
 
+    /** 테스트용: 설정 파일 값 고정 */
     public ModelRouter(ReviewProperties properties) {
-        this.models = properties.models();
+        ReviewProperties.Models fixed = properties.models();
+        this.models = () -> fixed;
+    }
+
+    /** 가벼운/고성능 모델 이름은 설정 화면에서 바꿀 수 있어 호출할 때마다 읽는다. */
+    @Autowired
+    public ModelRouter(AiSettingsService settings, ReviewProperties properties) {
+        int lightMaxLines = properties.models().lightMaxLines();
+        this.models = () -> {
+            AiSettings s = settings.current();
+            return new ReviewProperties.Models(nz(s.lightModel()), nz(s.heavyModel()), lightMaxLines);
+        };
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
     public boolean enabled() {
+        return enabled(models.get());
+    }
+
+    private static boolean enabled(ReviewProperties.Models models) {
         return !models.light().isBlank() && !models.heavy().isBlank();
     }
 
     public Route routeFor(FileDiff file) {
-        if (!enabled()) {
+        ReviewProperties.Models models = this.models.get();
+        if (!enabled(models)) {
             return new Route(Tier.DEFAULT, null, "라우팅 꺼짐");
         }
         int added = file.addedLineNumbers().size();
@@ -49,6 +74,6 @@ public class ModelRouter {
 
     /** 실패 원인 분석은 여러 파일을 엮어 봐야 해서 늘 고성능 모델. */
     public Route forFailureAnalysis() {
-        return enabled() ? new Route(Tier.HEAVY, models.heavy(), "실패 원인 분석") : new Route(Tier.DEFAULT, null, "라우팅 꺼짐");
+        return enabled() ? new Route(Tier.HEAVY, models.get().heavy(), "실패 원인 분석") : new Route(Tier.DEFAULT, null, "라우팅 꺼짐");
     }
 }

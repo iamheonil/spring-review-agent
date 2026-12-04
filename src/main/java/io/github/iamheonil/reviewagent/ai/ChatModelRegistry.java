@@ -1,0 +1,110 @@
+package io.github.iamheonil.reviewagent.ai;
+
+import java.time.Duration;
+import java.util.List;
+
+import org.springframework.ai.anthropic.AnthropicChatModel;
+import org.springframework.ai.anthropic.AnthropicChatOptions;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.ai.ollama.api.OllamaApi;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.ai.ollama.management.ModelManagementOptions;
+import org.springframework.ai.ollama.management.PullModelStrategy;
+import org.springframework.ai.openai.responses.OpenAiResponsesChatModel;
+import org.springframework.ai.openai.responses.OpenAiResponsesChatOptions;
+import org.springframework.stereotype.Component;
+
+/**
+ * 지금 설정에 맞는 채팅 모델을 만들어 준다. 설정이 바뀌면 다음 호출부터 새 모델을 쓴다 (재시작 필요 없음).
+ */
+@Component
+public class ChatModelRegistry {
+
+    private static final Duration TIMEOUT = Duration.ofMinutes(5);
+
+    private final AiSettingsService settings;
+    private volatile Holder holder;
+
+    public ChatModelRegistry(AiSettingsService settings) {
+        this.settings = settings;
+    }
+
+    private record Holder(String fingerprint, ChatModel model) {
+    }
+
+    public ChatModel current() {
+        AiSettings s = settings.current();
+        Holder h = holder;
+        if (h == null || !h.fingerprint().equals(s.fingerprint())) {
+            h = new Holder(s.fingerprint(), build(s));
+            holder = h;
+        }
+        return h.model();
+    }
+
+    /** system 프롬프트를 넣은 ChatClient. 판정·재확인·원인 분석이 호출마다 새로 만든다 (가볍다). */
+    public ChatClient client(String system) {
+        return ChatClient.builder(current()).defaultSystem(system).build();
+    }
+
+    public AiSettings settings() {
+        return settings.current();
+    }
+
+    /** 저장하기 전에 연결을 확인할 때. 짧은 질문 하나를 보낸다. */
+    public String ping(AiSettings s) {
+        String answer = ChatClient.builder(build(s)).build()
+                .prompt().user("Reply with the single word OK.").call().content();
+        return answer == null ? "" : answer.trim();
+    }
+
+    /** Ollama 에 받아 둔 모델 목록. 설정 화면의 고르기 상자용. */
+    public List<String> ollamaModels(String baseUrl) {
+        var res = OllamaApi.builder().baseUrl(baseUrl).build().listModels();
+        return res == null || res.models() == null ? List.of() : res.models().stream().map(OllamaApi.Model::name).sorted().toList();
+    }
+
+    static ChatModel build(AiSettings s) {
+        return switch (s.provider()) {
+            case OLLAMA -> OllamaChatModel.builder()
+                    .ollamaApi(OllamaApi.builder().baseUrl(s.ollamaUrl()).build())
+                    .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0).build())
+                    // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
+                    .modelManagementOptions(ModelManagementOptions.builder()
+                            .pullModelStrategy(PullModelStrategy.WHEN_MISSING).timeout(Duration.ofMinutes(30)).build())
+                    .build();
+            case ANTHROPIC -> {
+                requireKey(s.anthropicApiKey(), "Claude");
+                // 최신 Claude 모델은 temperature 를 받지 않는다 (보내면 400). 그래서 넣지 않는다
+                AnthropicChatOptions.Builder o = AnthropicChatOptions.builder()
+                        .apiKey(s.anthropicApiKey())
+                        .timeout(TIMEOUT);
+                o.model(s.anthropicModel());
+                o.maxTokens(16000);
+                if (!AiSettings.blank(s.anthropicBaseUrl())) {
+                    o.baseUrl(s.anthropicBaseUrl());
+                }
+                yield AnthropicChatModel.builder().options(o.build()).build();
+            }
+            case OPENAI -> {
+                requireKey(s.openaiApiKey(), "OpenAI");
+                OpenAiResponsesChatOptions.Builder o = OpenAiResponsesChatOptions.builder()
+                        .apiKey(s.openaiApiKey())
+                        .timeout(TIMEOUT);
+                o.model(s.openaiModel());
+                if (!AiSettings.blank(s.openaiBaseUrl())) {
+                    o.baseUrl(s.openaiBaseUrl());
+                }
+                yield OpenAiResponsesChatModel.builder().options(o.build()).build();
+            }
+        };
+    }
+
+    private static void requireKey(String key, String name) {
+        if (AiSettings.blank(key)) {
+            throw new IllegalStateException(name + " API 키가 없습니다. 설정 화면에서 넣어 주세요");
+        }
+    }
+}

@@ -46,7 +46,8 @@ public final class StepResults {
         }
     }
 
-    public record PublishResult(String commentUrl, int findings) {
+    /** report: PR 에 단 리포트 원문 (화면에서 다시 보여 줌) */
+    public record PublishResult(String commentUrl, int findings, String report) {
     }
 
     public record NotifyResult(boolean sent) {

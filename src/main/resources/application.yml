@@ -5,10 +5,23 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/review}
     username: ${DB_USER:review}
     password: ${DB_PASSWORD:review}
+  autoconfigure:
+    # Claude·OpenAI 채팅 모델은 설정 화면 값으로 직접 만든다 (ChatModelRegistry). 자동 설정은 끈다
+    exclude:
+      - org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiResponsesChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiDecisionAutoConfiguration
   ai:
     model:
-      # local 프로필: 채팅·임베딩 모두 Ollama (인터넷 없이 동작)
-      chat: ollama
+      # 채팅 모델은 ChatModelRegistry 가 설정(로컬 Ollama / Claude / OpenAI)에 맞춰 만든다
+      chat: none
+      # 규칙 검색용 임베딩은 늘 로컬 Ollama (규칙 문서가 밖으로 나가지 않음)
       embedding: ollama
       # Spring AI 2.1 의 decision 모델(d1-omni)은 쓰지 않는다. 켜 두면 시작할 때 모델을 받으려다 실패한다
       decision: none
@@ -16,10 +29,6 @@ spring:
       base-url: ${OLLAMA_URL:http://localhost:11434}
       init:
         pull-model-strategy: when_missing
-      chat:
-        options:
-          model: ${CHAT_MODEL:qwen2.5-coder:7b}
-          temperature: 0.0
       embedding:
         options:
           model: ${EMBEDDING_MODEL:bge-m3}
@@ -31,6 +40,25 @@ spring:
         index-type: hnsw
 
 review:
+  # 판정 모델. 화면(설정)에서 바꿀 수 있고, 여기 값은 처음 기본값이다
+  ai:
+    provider: ${AI_PROVIDER:ollama}            # ollama | anthropic | openai
+    ollama-model: ${CHAT_MODEL:qwen2.5-coder:7b}
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      base-url: ${ANTHROPIC_BASE_URL:}
+      model: ${ANTHROPIC_MODEL:claude-opus-5-5}
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      base-url: ${OPENAI_BASE_URL:}
+      model: ${OPENAI_MODEL:gpt-6.2-sol}
+  # 화면에서 저장한 API 키를 암호화하는 키. 비우면 data-dir/secret.key 를 만들어 쓴다
+  secret-key: ${APP_SECRET_KEY:}
+  data-dir: ${DATA_DIR:data}
+  # 화면 로그인 계정. 비밀번호를 비우면 시작할 때 무작위로 만들어 로그에 한 번 찍는다
+  admin:
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:}
   rulesets-dir: ${RULESETS_DIR:rulesets}
   default-ruleset: ${DEFAULT_RULESET:spring-common}
   # 저장소별로 다른 규칙 세트를 쓰려면:
@@ -67,22 +95,6 @@ management:
         include: health,info
 
 ---
-# cloud 프로필: 판정만 외부 API(Claude), 임베딩은 그대로 로컬
-spring:
-  config:
-    activate:
-      on-profile: cloud
-  ai:
-    model:
-      chat: anthropic
-    anthropic:
-      api-key: ${ANTHROPIC_API_KEY:}
-      chat:
-        options:
-          model: ${CHAT_MODEL:claude-sonnet-5-5}
-          temperature: 0.0
-
----
 # eval 프로필: samples/cases 를 실제 모델로 돌려 측정표를 만든다
 spring:
   config:
@@ -93,6 +105,9 @@ spring:
 review:
   worker:
     enabled: false
+  ai:
+    # 측정은 명령줄 환경 변수(AI_PROVIDER 등)가 화면에서 저장한 값보다 우선
+    prefer-env: true
   tests:
     mode: ${TESTS_MODE:process}
   github:

@@ -6,6 +6,7 @@ import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.rules.Rule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.github.iamheonil.reviewagent.ai.ChatModelRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.converter.BeanOutputConverter;
@@ -29,10 +30,10 @@ public class LlmFindingChecker implements FindingChecker {
             - 애매하면 false.
             """;
 
-    private final ChatClient chatClient;
+    private final ChatModelRegistry models;
 
-    public LlmFindingChecker(ChatClient.Builder builder) {
-        this.chatClient = builder.defaultSystem(SYSTEM).build();
+    public LlmFindingChecker(ChatModelRegistry models) {
+        this.models = models;
     }
 
     @Override
@@ -54,7 +55,7 @@ public class LlmFindingChecker implements FindingChecker {
                 %s
                 """.formatted(rule.id(), rule.title(), rule.body(), file.path(), code, finding.line(), finding.message(),
                 converter.getFormat());
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().user(prompt);
+        ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt().user(prompt);
         if (model != null) {
             request = request.options(ChatOptions.builder().model(model));
         }

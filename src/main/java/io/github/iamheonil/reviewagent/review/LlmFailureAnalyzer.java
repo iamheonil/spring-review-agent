@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.impact.ImpactResult;
 import io.github.iamheonil.reviewagent.testing.TestRunResult;
+import io.github.iamheonil.reviewagent.ai.ChatModelRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.stereotype.Component;
@@ -24,10 +25,10 @@ public class LlmFailureAnalyzer implements FailureAnalyzer {
 
     private static final int MAX_LINES_PER_FILE = 200;
 
-    private final ChatClient chatClient;
+    private final ChatModelRegistry models;
 
-    public LlmFailureAnalyzer(ChatClient.Builder builder) {
-        this.chatClient = builder.defaultSystem(SYSTEM).build();
+    public LlmFailureAnalyzer(ChatModelRegistry models) {
+        this.models = models;
     }
 
     @Override
@@ -50,7 +51,7 @@ public class LlmFailureAnalyzer implements FailureAnalyzer {
                 """.formatted(String.join("\n", failedRun.failures()), failedRun.outputTail(),
                 String.join("\n", impact.paths()), code);
 
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().user(prompt);
+        ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt().user(prompt);
         if (model != null) {
             request = request.options(ChatOptions.builder().model(model));
         }

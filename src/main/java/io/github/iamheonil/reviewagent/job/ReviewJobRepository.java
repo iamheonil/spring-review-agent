@@ -40,11 +40,12 @@ public class ReviewJobRepository {
         return jdbc.sql("""
                         UPDATE review_job
                            SET status = 'RUNNING', attempts = attempts + 1,
-                               locked_at = now(), updated_at = now()
+                               locked_at = now(), updated_at = now(), started_at = COALESCE(started_at, now())
                          WHERE id = (
                                SELECT id FROM review_job
-                                WHERE (status = 'QUEUED' AND next_run_at <= now())
-                                   OR (status = 'RUNNING' AND locked_at < now() - make_interval(secs => :staleSeconds))
+                                WHERE ((status = 'QUEUED' AND next_run_at <= now())
+                                   OR (status = 'RUNNING' AND locked_at < now() - make_interval(secs => :staleSeconds)))
+                                  AND repository NOT LIKE 'eval/%'
                                 ORDER BY id
                                 LIMIT 1
                                 FOR UPDATE SKIP LOCKED)
@@ -57,8 +58,48 @@ public class ReviewJobRepository {
                 .optional();
     }
 
+    /**
+     * 측정용 작업을 바로 잡는다. 측정 작업(eval/...)은 워커가 꺼내 가지 않으므로 측정 쪽에서 직접 잡는다.
+     */
+    @Transactional
+    public Optional<ReviewJob> claim(String repository, int prNumber, String headSha) {
+        return jdbc.sql("""
+                        UPDATE review_job
+                           SET status = 'RUNNING', attempts = attempts + 1, locked_at = now(), updated_at = now(),
+                               started_at = COALESCE(started_at, now())
+                         WHERE repository = :repository AND pr_number = :prNumber AND head_sha = :headSha
+                        RETURNING id, repository, pr_number, head_sha, attempts
+                        """)
+                .param("repository", repository).param("prNumber", prNumber).param("headSha", headSha)
+                .query((rs, n) -> new ReviewJob(
+                        rs.getLong("id"), rs.getString("repository"), rs.getInt("pr_number"),
+                        rs.getString("head_sha"), rs.getInt("attempts")))
+                .optional();
+    }
+
+    /** 어떤 AI 로 돌렸는지 남긴다 (대시보드·상세 화면용). */
+    public void recordModel(long id, String provider, String model) {
+        jdbc.sql("UPDATE review_job SET ai_provider = :provider, ai_model = :model WHERE id = :id")
+                .param("provider", provider).param("model", model).param("id", id)
+                .update();
+    }
+
+    /** 처음부터 다시 돌린다. 저장된 단계 결과를 지우고 큐에 다시 넣는다. 작업이 없거나 실행 중이면 false. */
+    @Transactional
+    public boolean requeue(long id) {
+        int updated = jdbc.sql("""
+                        UPDATE review_job SET status = 'QUEUED', attempts = 0, next_run_at = now(), locked_at = NULL,
+                               last_error = NULL, started_at = NULL, finished_at = NULL, updated_at = now()
+                         WHERE id = :id AND status <> 'RUNNING'
+                        """).param("id", id).update();
+        if (updated == 1) {
+            jdbc.sql("DELETE FROM review_step WHERE job_id = :id").param("id", id).update();
+        }
+        return updated == 1;
+    }
+
     public void markDone(long id) {
-        jdbc.sql("UPDATE review_job SET status = 'DONE', locked_at = NULL, last_error = NULL, updated_at = now() WHERE id = :id")
+        jdbc.sql("UPDATE review_job SET status = 'DONE', locked_at = NULL, last_error = NULL, updated_at = now(), finished_at = now() WHERE id = :id")
                 .param("id", id)
                 .update();
     }
@@ -70,6 +111,7 @@ public class ReviewJobRepository {
         jdbc.sql("""
                         UPDATE review_job
                            SET status = :status, locked_at = NULL, last_error = :error,
+                               finished_at = CASE WHEN :status = 'FAILED' THEN now() END,
                                next_run_at = now() + make_interval(secs => :backoff), updated_at = now()
                          WHERE id = :id
                         """)

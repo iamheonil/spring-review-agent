@@ -5,6 +5,7 @@ import java.util.stream.Collectors;
 
 import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.rules.Rule;
+import io.github.iamheonil.reviewagent.ai.ChatModelRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.converter.BeanOutputConverter;
@@ -31,10 +32,10 @@ public class LlmStandardsJudge implements StandardsJudge {
 
     private static final int MAX_LINES = 400;
 
-    private final ChatClient chatClient;
+    private final ChatModelRegistry models;
 
-    public LlmStandardsJudge(ChatClient.Builder builder) {
-        this.chatClient = builder.defaultSystem(SYSTEM).build();
+    public LlmStandardsJudge(ChatModelRegistry models) {
+        this.models = models;
     }
 
     @Override
@@ -43,7 +44,7 @@ public class LlmStandardsJudge implements StandardsJudge {
             return List.of();
         }
         BeanOutputConverter<Output> converter = new BeanOutputConverter<>(Output.class);
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
+        ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt()
                 .user(userPrompt(file, candidateRules) + "\n" + converter.getFormat());
         if (model != null) {
             request = request.options(ChatOptions.builder().model(model));

@@ -50,6 +50,19 @@ public class GitHubScmClient implements ScmClient {
     }
 
     @Override
+    public String headSha(String repository, int prNumber) {
+        JsonNode pr = rest.get()
+                .uri(repoPath(repository) + "/pulls/{n}", prNumber)
+                .retrieve()
+                .body(JsonNode.class);
+        String sha = pr == null ? "" : pr.path("head").path("sha").asString();
+        if (sha.isBlank()) {
+            throw new IllegalStateException("PR 을 찾을 수 없음: " + repository + "#" + prNumber);
+        }
+        return sha;
+    }
+
+    @Override
     public String upsertComment(String repository, int prNumber, String marker, String body) {
         JsonNode comments = rest.get()
                 .uri(repoPath(repository) + "/issues/{n}/comments?per_page=100", prNumber)
