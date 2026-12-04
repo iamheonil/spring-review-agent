@@ -10,6 +10,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
+import com.google.genai.types.HttpRetryOptions;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.ai.google.genai.common.GoogleGenAiThinkingLevel;
@@ -140,7 +141,9 @@ public class ChatModelRegistry {
                 requireKey(s.geminiApiKey(), "Google AI Studio(Gemini)");
                 // AI Studio 키 방식 (Vertex AI 아님). 주소를 비우면 generativelanguage.googleapis.com
                 Client.Builder c = Client.builder().apiKey(s.geminiApiKey()).vertexAI(false);
-                HttpOptions.Builder http = HttpOptions.builder().timeout((int) timeout.toMillis());
+                HttpOptions.Builder http = HttpOptions.builder().timeout((int) timeout.toMillis())
+                        // SDK 기본은 429·5xx 에 5번까지 다시 보낸다. 다른 SDK 와 맞춰 리뷰는 1번, 연결 테스트는 0번
+                        .retryOptions(HttpRetryOptions.builder().attempts(retries + 1).build());
                 if (!AiSettings.blank(s.geminiBaseUrl())) {
                     http.baseUrl(s.geminiBaseUrl());
                 }
