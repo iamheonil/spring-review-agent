@@ -26,7 +26,7 @@ class ChatModelRegistryTest {
     final List<Captured> requests = new ArrayList<>();
     volatile String responseBody = "{}";
 
-    record Captured(String path, String authorization, String apiKeyHeader, String body) {
+    record Captured(String path, String authorization, String apiKeyHeader, String googKey, String body) {
     }
 
     @BeforeEach
@@ -36,7 +36,8 @@ class ChatModelRegistryTest {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             requests.add(new Captured(exchange.getRequestURI().getPath(),
                     exchange.getRequestHeaders().getFirst("Authorization"),
-                    exchange.getRequestHeaders().getFirst("x-api-key"), body));
+                    exchange.getRequestHeaders().getFirst("x-api-key"),
+                    exchange.getRequestHeaders().getFirst("x-goog-api-key"), body));
             byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, out.length);
@@ -58,7 +59,8 @@ class ChatModelRegistryTest {
     static AiSettings settings(AiProvider provider, String url) {
         return new AiSettings(provider, url, "qwen2.5-coder:7b",
                 "sk-ant-test", url, "claude-opus-5-5",
-                "sk-openai-test", url + "/v1", "gpt-6.2-sol", "", "");
+                "sk-openai-test", url + "/v1", "gpt-6.2-sol",
+                "AIza-gemini-test", url, "gemini-3.8-flash", "", "");
     }
 
     @Test
@@ -114,8 +116,24 @@ class ChatModelRegistryTest {
     }
 
     @Test
+    void Gemini_설정이면_AI_Studio_generateContent로_키와_모델을_보낸다() {
+        responseBody = """
+                {"candidates":[{"content":{"parts":[{"text":"OK"}],"role":"model"},"finishReason":"STOP","index":0}],
+                 "usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":1,"totalTokenCount":6},
+                 "modelVersion":"gemini-3.8-flash"}
+                """;
+        var model = ChatModelRegistry.build(settings(AiProvider.GEMINI, baseUrl()));
+        String answer = ChatClient.builder(model).build().prompt().user("hi").call().content();
+
+        assertThat(answer).isEqualTo("OK");
+        Captured req = requests.getLast();
+        assertThat(req.path()).endsWith("/models/gemini-3.8-flash:generateContent");
+        assertThat(req.googKey()).isEqualTo("AIza-gemini-test");
+    }
+
+    @Test
     void 키가_없으면_어느_화면에서_넣어야_하는지_알려준다() {
-        AiSettings noKey = new AiSettings(AiProvider.ANTHROPIC, "", "", "", "", "claude-opus-5-5", "", "", "", "", "");
+        AiSettings noKey = new AiSettings(AiProvider.ANTHROPIC, "", "", "", "", "claude-opus-5-5", "", "", "", "", "", "", "", "");
         assertThatThrownBy(() -> ChatModelRegistry.build(noKey))
                 .hasMessageContaining("Claude API 키가 없습니다");
     }

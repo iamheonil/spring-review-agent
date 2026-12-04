@@ -42,7 +42,7 @@ spring:
 review:
   # 판정 모델. 화면(설정)에서 바꿀 수 있고, 여기 값은 처음 기본값이다
   ai:
-    provider: ${AI_PROVIDER:ollama}            # ollama | anthropic | openai
+    provider: ${AI_PROVIDER:ollama}            # ollama | anthropic | openai | gemini
     ollama-model: ${CHAT_MODEL:qwen2.5-coder:7b}
     anthropic:
       api-key: ${ANTHROPIC_API_KEY:}
@@ -52,6 +52,10 @@ review:
       api-key: ${OPENAI_API_KEY:}
       base-url: ${OPENAI_BASE_URL:}
       model: ${OPENAI_MODEL:gpt-6.2-sol}
+    gemini:   # Google AI Studio
+      api-key: ${GEMINI_API_KEY:}
+      base-url: ${GEMINI_BASE_URL:}
+      model: ${GEMINI_MODEL:gemini-3.8-flash}
   # 화면에서 저장한 API 키를 암호화하는 키. 비우면 data-dir/secret.key 를 만들어 쓴다
   secret-key: ${APP_SECRET_KEY:}
   data-dir: ${DATA_DIR:data}

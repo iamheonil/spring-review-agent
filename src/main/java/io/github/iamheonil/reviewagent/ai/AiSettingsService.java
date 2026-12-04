@@ -30,6 +30,9 @@ public class AiSettingsService {
     static final String OPENAI_KEY = "ai.openai.api-key";
     static final String OPENAI_URL = "ai.openai.base-url";
     static final String OPENAI_MODEL = "ai.openai.model";
+    static final String GEMINI_KEY = "ai.gemini.api-key";
+    static final String GEMINI_URL = "ai.gemini.base-url";
+    static final String GEMINI_MODEL = "ai.gemini.model";
     static final String LIGHT = "ai.light-model";
     static final String HEAVY = "ai.heavy-model";
 
@@ -49,13 +52,16 @@ public class AiSettingsService {
                              @Value("${review.ai.openai.api-key:}") String openaiKey,
                              @Value("${review.ai.openai.base-url:}") String openaiUrl,
                              @Value("${review.ai.openai.model:gpt-6.2-sol}") String openaiModel,
+                             @Value("${review.ai.gemini.api-key:}") String geminiKey,
+                             @Value("${review.ai.gemini.base-url:}") String geminiUrl,
+                             @Value("${review.ai.gemini.model:gemini-3.8-flash}") String geminiModel,
                              @Value("${review.models.light:}") String light,
                              @Value("${review.models.heavy:}") String heavy,
                              @Value("${review.ai.prefer-env:false}") boolean preferEnv) {
         this.jdbc = jdbc;
         this.cipher = cipher;
         this.defaults = new AiSettings(AiProvider.parse(provider), ollamaUrl, ollamaModel, anthropicKey, anthropicUrl,
-                anthropicModel, openaiKey, openaiUrl, openaiModel, light, heavy);
+                anthropicModel, openaiKey, openaiUrl, openaiModel, geminiKey, geminiUrl, geminiModel, light, heavy);
         this.preferEnv = preferEnv;
     }
 
@@ -110,6 +116,9 @@ public class AiSettingsService {
                 saved.getOrDefault(OPENAI_KEY, d.openaiApiKey()),
                 saved.getOrDefault(OPENAI_URL, d.openaiBaseUrl()),
                 saved.getOrDefault(OPENAI_MODEL, d.openaiModel()),
+                saved.getOrDefault(GEMINI_KEY, d.geminiApiKey()),
+                saved.getOrDefault(GEMINI_URL, d.geminiBaseUrl()),
+                saved.getOrDefault(GEMINI_MODEL, d.geminiModel()),
                 saved.getOrDefault(LIGHT, d.lightModel()),
                 saved.getOrDefault(HEAVY, d.heavyModel()));
     }
@@ -127,11 +136,14 @@ public class AiSettingsService {
         plain.put(ANTHROPIC_MODEL, nz(update.anthropicModel()));
         plain.put(OPENAI_URL, nz(update.openaiBaseUrl()));
         plain.put(OPENAI_MODEL, nz(update.openaiModel()));
+        plain.put(GEMINI_URL, nz(update.geminiBaseUrl()));
+        plain.put(GEMINI_MODEL, nz(update.geminiModel()));
         plain.put(LIGHT, nz(update.lightModel()));
         plain.put(HEAVY, nz(update.heavyModel()));
         plain.forEach((k, v) -> upsert(k, v, false));
         saveSecret(ANTHROPIC_KEY, update.anthropicApiKey());
         saveSecret(OPENAI_KEY, update.openaiApiKey());
+        saveSecret(GEMINI_KEY, update.geminiApiKey());
         cached = null;
         AiSettings now = current();
         log.info("AI 설정 저장: {}", now.describe());
@@ -145,7 +157,9 @@ public class AiSettingsService {
                 update.anthropicApiKey() == null ? c.anthropicApiKey() : update.anthropicApiKey(),
                 update.anthropicBaseUrl(), update.anthropicModel(),
                 update.openaiApiKey() == null ? c.openaiApiKey() : update.openaiApiKey(),
-                update.openaiBaseUrl(), update.openaiModel(), update.lightModel(), update.heavyModel());
+                update.openaiBaseUrl(), update.openaiModel(),
+                update.geminiApiKey() == null ? c.geminiApiKey() : update.geminiApiKey(),
+                update.geminiBaseUrl(), update.geminiModel(), update.lightModel(), update.heavyModel());
     }
 
     private void saveSecret(String key, String value) {

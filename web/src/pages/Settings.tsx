@@ -5,6 +5,7 @@ const PROVIDERS: { key: Provider; name: string; desc: string }[] = [
   { key: 'OLLAMA', name: '로컬 Ollama', desc: '코드가 밖으로 나가지 않음. 폐쇄망 OK, GPU 없으면 느림' },
   { key: 'ANTHROPIC', name: 'Claude API', desc: '회사·개인 Anthropic API 키로 빠르게' },
   { key: 'OPENAI', name: 'OpenAI API', desc: 'OpenAI API 키 (Responses API)' },
+  { key: 'GEMINI', name: 'Google AI Studio', desc: 'Gemini API 키 (aistudio.google.com 에서 발급)' },
 ]
 
 // 고르기 쉽게 띄우는 추천값. 직접 입력해도 된다
@@ -12,6 +13,7 @@ const SUGGEST: Record<Provider, { model: string[]; light: string; heavy: string 
   OLLAMA: { model: ['qwen2.5-coder:7b', 'qwen2.5-coder:3b', 'qwen2.5-coder:14b'], light: 'qwen2.5-coder:3b', heavy: 'qwen2.5-coder:7b' },
   ANTHROPIC: { model: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], light: 'claude-haiku-5-5', heavy: 'claude-opus-5-5' },
   OPENAI: { model: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'], light: 'gpt-6-luna', heavy: 'gpt-6.2-astra' },
+  GEMINI: { model: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'], light: 'gemini-3.5-flash-lite', heavy: 'gemini-4-argon' },
 }
 
 const ENV_LABEL: Record<string, string> = {
@@ -26,13 +28,14 @@ const ENV_LABEL: Record<string, string> = {
   maxFiles: 'PR 당 최대 파일 수',
 }
 
-type Form = Omit<AiUpdate, 'anthropicApiKey' | 'openaiApiKey'> & { anthropicApiKey: string; openaiApiKey: string }
+type Form = Omit<AiUpdate, 'anthropicApiKey' | 'openaiApiKey' | 'geminiApiKey'> & { anthropicApiKey: string; openaiApiKey: string; geminiApiKey: string }
 
 function toForm(v: AiView): Form {
   return {
     provider: v.provider, ollamaUrl: v.ollamaUrl ?? '', ollamaModel: v.ollamaModel ?? '',
     anthropicApiKey: '', anthropicBaseUrl: v.anthropicBaseUrl ?? '', anthropicModel: v.anthropicModel ?? '',
     openaiApiKey: '', openaiBaseUrl: v.openaiBaseUrl ?? '', openaiModel: v.openaiModel ?? '',
+    geminiApiKey: '', geminiBaseUrl: v.geminiBaseUrl ?? '', geminiModel: v.geminiModel ?? '',
     lightModel: v.lightModel ?? '', heavyModel: v.heavyModel ?? '',
   }
 }
@@ -41,7 +44,7 @@ export default function SettingsPage() {
   const [view, setView] = useState<AiView | null>(null)
   const [env, setEnv] = useState<SettingsResponse['env']>({})
   const [form, setForm] = useState<Form | null>(null)
-  const [clear, setClear] = useState<{ anthropic: boolean; openai: boolean }>({ anthropic: false, openai: false })
+  const [clear, setClear] = useState<{ anthropic: boolean; openai: boolean; gemini: boolean }>({ anthropic: false, openai: false, gemini: false })
   const [ollamaModels, setOllamaModels] = useState<string[] | null>(null)
   const [ollamaError, setOllamaError] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null)
@@ -74,6 +77,7 @@ export default function SettingsPage() {
     ...form,
     anthropicApiKey: clear.anthropic ? '' : form.anthropicApiKey.trim() ? form.anthropicApiKey.trim() : null,
     openaiApiKey: clear.openai ? '' : form.openaiApiKey.trim() ? form.openaiApiKey.trim() : null,
+    geminiApiKey: clear.gemini ? '' : form.geminiApiKey.trim() ? form.geminiApiKey.trim() : null,
     lightModel: routing ? form.lightModel : '',
     heavyModel: routing ? form.heavyModel : '',
   })
@@ -85,7 +89,7 @@ export default function SettingsPage() {
       const v = await api<AiView>('/api/settings/ai', { method: 'PUT', body: payload() })
       setView(v)
       setForm(toForm(v))
-      setClear({ anthropic: false, openai: false })
+      setClear({ anthropic: false, openai: false, gemini: false })
       setMsg({ kind: 'ok', text: '저장했습니다. 다음 리뷰부터 이 설정으로 판정합니다 (재시작 필요 없음).' })
     } catch (e) {
       setMsg({ kind: 'error', text: e instanceof ApiError ? e.message : '저장 실패' })
@@ -165,6 +169,18 @@ export default function SettingsPage() {
               <datalist id="openai-models">{sug.model.map((m) => <option key={m} value={m} />)}</datalist>
             </label>
             <label className="field">API 주소 (선택)<input placeholder="https://api.openai.com/v1" value={form.openaiBaseUrl} onChange={(e) => set('openaiBaseUrl', e.target.value)} /><span className="hint">Azure·사내 게이트웨이 등</span></label>
+          </div>
+        )}
+
+        {p === 'GEMINI' && (
+          <div className="form-grid">
+            <KeyField label="Gemini API 키" set={view.geminiKeySet} masked={view.geminiKeyMasked} value={form.geminiApiKey}
+              onChange={(v) => set('geminiApiKey', v)} cleared={clear.gemini} onClear={(c) => setClear({ ...clear, gemini: c })} placeholder="AIza..." />
+            <label className="field">모델
+              <input list="gemini-models" value={form.geminiModel} onChange={(e) => set('geminiModel', e.target.value)} />
+              <datalist id="gemini-models">{sug.model.map((m) => <option key={m} value={m} />)}</datalist>
+            </label>
+            <label className="field">API 주소 (선택)<input placeholder="https://generativelanguage.googleapis.com" value={form.geminiBaseUrl} onChange={(e) => set('geminiBaseUrl', e.target.value)} /><span className="hint">사내 게이트웨이를 거칠 때만</span></label>
           </div>
         )}
 

@@ -7,6 +7,10 @@ import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
+import org.springframework.ai.google.genai.GoogleGenAiChatModel;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
@@ -98,6 +102,19 @@ public class ChatModelRegistry {
                     o.baseUrl(s.openaiBaseUrl());
                 }
                 yield OpenAiResponsesChatModel.builder().options(o.build()).build();
+            }
+            case GEMINI -> {
+                requireKey(s.geminiApiKey(), "Google AI Studio(Gemini)");
+                // AI Studio 키 방식 (Vertex AI 아님). 주소를 비우면 generativelanguage.googleapis.com
+                Client.Builder c = Client.builder().apiKey(s.geminiApiKey()).vertexAI(false);
+                HttpOptions.Builder http = HttpOptions.builder().timeout((int) TIMEOUT.toMillis());
+                if (!AiSettings.blank(s.geminiBaseUrl())) {
+                    http.baseUrl(s.geminiBaseUrl());
+                }
+                c.httpOptions(http.build());
+                GoogleGenAiChatOptions.Builder o = GoogleGenAiChatOptions.builder();
+                o.model(s.geminiModel());
+                yield GoogleGenAiChatModel.builder().genAiClient(c.build()).options(o.build()).build();
             }
         };
     }

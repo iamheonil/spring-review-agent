@@ -15,6 +15,9 @@ public record AiSettings(
         String openaiApiKey,
         String openaiBaseUrl,
         String openaiModel,
+        String geminiApiKey,
+        String geminiBaseUrl,
+        String geminiModel,
         String lightModel,
         String heavyModel) {
 
@@ -23,6 +26,7 @@ public record AiSettings(
             case OLLAMA -> ollamaModel;
             case ANTHROPIC -> anthropicModel;
             case OPENAI -> openaiModel;
+            case GEMINI -> geminiModel;
         };
     }
 
@@ -39,7 +43,8 @@ public record AiSettings(
     /** 설정이 바뀌었는지 비교할 때 쓴다. 키 원문 대신 해시. */
     String fingerprint() {
         return String.join("|", provider.name(), ollamaUrl, ollamaModel, String.valueOf(hash(anthropicApiKey)),
-                anthropicBaseUrl, anthropicModel, String.valueOf(hash(openaiApiKey)), openaiBaseUrl, openaiModel);
+                anthropicBaseUrl, anthropicModel, String.valueOf(hash(openaiApiKey)), openaiBaseUrl, openaiModel,
+                String.valueOf(hash(geminiApiKey)), geminiBaseUrl, geminiModel);
     }
 
     private static int hash(String s) {

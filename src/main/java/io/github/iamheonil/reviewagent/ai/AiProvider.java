@@ -7,7 +7,9 @@ public enum AiProvider {
     /** Claude API (Anthropic) */
     ANTHROPIC,
     /** OpenAI API (Responses API) */
-    OPENAI;
+    OPENAI,
+    /** Google AI Studio (Gemini API) */
+    GEMINI;
 
     public static AiProvider parse(String value) {
         if (value == null || value.isBlank()) {
@@ -16,6 +18,7 @@ public enum AiProvider {
         return switch (value.trim().toLowerCase()) {
             case "anthropic", "claude" -> ANTHROPIC;
             case "openai", "codex", "gpt" -> OPENAI;
+            case "gemini", "google", "google-ai-studio" -> GEMINI;
             default -> OLLAMA;
         };
     }

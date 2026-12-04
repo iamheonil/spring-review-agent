@@ -185,7 +185,7 @@ docker compose --profile server up -d --build
 
 http://localhost:8080 → `admin` / 위 비밀번호로 로그인.
 
-- **설정** 탭에서 판정 모델을 고릅니다. GPU 가 없어 느리면 **Claude API** 나 **OpenAI API** 를 고르고 키를 넣은 뒤 **연결 테스트** → **저장**.
+- **설정** 탭에서 판정 모델을 고릅니다. GPU 가 없어 느리면 **Claude API**, **OpenAI API**, **Google AI Studio**(Gemini) 중 하나를 고르고 키를 넣은 뒤 **연결 테스트** → **저장**.
   키는 암호화해서 DB 에 저장되고, 화면에는 앞뒤 4자리만 보입니다. 규칙 검색은 계속 로컬 Ollama(bge-m3)를 쓰니 Ollama 컨테이너는 켜 둡니다.
 - **정확도 측정** 탭의 **측정 시작**은 `docker compose run --rm eval` 과 같은 측정을 지금 설정된 모델로 돌립니다. 모델을 바꿔 가며 돌리면 그래프로 비교됩니다.
   (테스트 실패 감지까지 재려면 서버를 `$env:TESTS_MODE="process"` 로 띄웁니다)

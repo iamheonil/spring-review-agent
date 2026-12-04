@@ -46,12 +46,14 @@ public class SettingsApiController {
     public record AiView(String provider, String ollamaUrl, String ollamaModel,
                          boolean anthropicKeySet, String anthropicKeyMasked, String anthropicBaseUrl, String anthropicModel,
                          boolean openaiKeySet, String openaiKeyMasked, String openaiBaseUrl, String openaiModel,
+                         boolean geminiKeySet, String geminiKeyMasked, String geminiBaseUrl, String geminiModel,
                          String lightModel, String heavyModel, boolean envOverrides) {
 
         static AiView of(AiSettings s, boolean envOverrides) {
             return new AiView(s.provider().name(), s.ollamaUrl(), s.ollamaModel(),
                     !blank(s.anthropicApiKey()), SecretCipher.mask(s.anthropicApiKey()), s.anthropicBaseUrl(), s.anthropicModel(),
                     !blank(s.openaiApiKey()), SecretCipher.mask(s.openaiApiKey()), s.openaiBaseUrl(), s.openaiModel(),
+                    !blank(s.geminiApiKey()), SecretCipher.mask(s.geminiApiKey()), s.geminiBaseUrl(), s.geminiModel(),
                     s.lightModel(), s.heavyModel(), envOverrides);
         }
     }
@@ -62,11 +64,13 @@ public class SettingsApiController {
     public record AiUpdate(String provider, String ollamaUrl, String ollamaModel,
                            String anthropicApiKey, String anthropicBaseUrl, String anthropicModel,
                            String openaiApiKey, String openaiBaseUrl, String openaiModel,
+                           String geminiApiKey, String geminiBaseUrl, String geminiModel,
                            String lightModel, String heavyModel) {
 
         AiSettings toSettings() {
             return new AiSettings(AiProvider.parse(provider), ollamaUrl, ollamaModel, anthropicApiKey, anthropicBaseUrl,
-                    anthropicModel, openaiApiKey, openaiBaseUrl, openaiModel, lightModel, heavyModel);
+                    anthropicModel, openaiApiKey, openaiBaseUrl, openaiModel, geminiApiKey, geminiBaseUrl, geminiModel,
+                    lightModel, heavyModel);
         }
     }
 

@@ -41,6 +41,8 @@ dependencies {
     implementation 'org.springframework.ai:spring-ai-starter-model-ollama'
     implementation 'org.springframework.ai:spring-ai-starter-model-anthropic'
     implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+    // Google AI Studio(Gemini) 는 자동 설정 없이 라이브러리만 쓴다 (ChatModelRegistry 가 직접 만듦)
+    implementation 'org.springframework.ai:spring-ai-google-genai'
     implementation 'org.springframework.ai:spring-ai-starter-vector-store-pgvector'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

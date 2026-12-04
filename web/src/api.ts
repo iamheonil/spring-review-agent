@@ -182,7 +182,7 @@ export interface Ruleset {
   rules: Rule[]
 }
 
-export type Provider = 'OLLAMA' | 'ANTHROPIC' | 'OPENAI'
+export type Provider = 'OLLAMA' | 'ANTHROPIC' | 'OPENAI' | 'GEMINI'
 
 export interface AiView {
   provider: Provider
@@ -196,6 +196,10 @@ export interface AiView {
   openaiKeyMasked: string
   openaiBaseUrl: string
   openaiModel: string
+  geminiKeySet: boolean
+  geminiKeyMasked: string
+  geminiBaseUrl: string
+  geminiModel: string
   lightModel: string
   heavyModel: string
   envOverrides: boolean
@@ -216,6 +220,9 @@ export interface AiUpdate {
   openaiApiKey: string | null
   openaiBaseUrl: string
   openaiModel: string
+  geminiApiKey: string | null
+  geminiBaseUrl: string
+  geminiModel: string
   lightModel: string
   heavyModel: string
 }
@@ -255,4 +262,5 @@ export const PROVIDER_LABEL: Record<string, string> = {
   OLLAMA: '로컬 Ollama',
   ANTHROPIC: 'Claude',
   OPENAI: 'OpenAI',
+  GEMINI: 'Gemini',
 }

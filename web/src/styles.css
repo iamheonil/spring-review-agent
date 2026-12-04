@@ -168,8 +168,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tabs button { border: 0; background: none; font: inherit; padding: 8px 12px; color: var(--muted); font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs button.active { color: var(--accent); border-color: var(--accent); }
 
-.segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 700px) { .segmented { grid-template-columns: 1fr; } }
+.segmented { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1000px) { .segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .segmented { grid-template-columns: 1fr; } }
 .segmented button {
   text-align: left; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 12px 14px;
   font: inherit; color: var(--text); cursor: pointer;

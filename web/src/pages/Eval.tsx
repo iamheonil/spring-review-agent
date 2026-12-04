@@ -23,7 +23,7 @@ export default function EvalPage() {
     load()
     api<{ ai: { provider: string } & Record<string, string> }>('/api/settings').then((s) => {
       const p = s.ai.provider
-      const model = p === 'OLLAMA' ? s.ai.ollamaModel : p === 'ANTHROPIC' ? s.ai.anthropicModel : s.ai.openaiModel
+      const model = { OLLAMA: s.ai.ollamaModel, ANTHROPIC: s.ai.anthropicModel, OPENAI: s.ai.openaiModel, GEMINI: s.ai.geminiModel }[p]
       setAi(`${PROVIDER_LABEL[p]} · ${model}`)
     }).catch(() => {})
   }, [load])
