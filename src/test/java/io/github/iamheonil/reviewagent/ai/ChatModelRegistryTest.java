@@ -132,6 +132,28 @@ class ChatModelRegistryTest {
     }
 
     @Test
+    void 연결_테스트는_짧게_Gemini는_생각을_low로_Claude는_출력을_작게_보낸다() {
+        responseBody = """
+                {"candidates":[{"content":{"parts":[{"text":"OK"}],"role":"model"},"finishReason":"STOP","index":0}],
+                 "usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":1,"totalTokenCount":6}}
+                """;
+        ChatClient.builder(ChatModelRegistry.build(settings(AiProvider.GEMINI, baseUrl()), true)).build().prompt().user("hi").call().content();
+        assertThat(requests.getLast().body()).containsIgnoringCase("\"thinkingLevel\":\"LOW\"");
+
+        // 리뷰용은 모델 기본값 그대로 (생각 수준을 정하지 않는다)
+        ChatClient.builder(ChatModelRegistry.build(settings(AiProvider.GEMINI, baseUrl()))).build().prompt().user("hi").call().content();
+        assertThat(requests.getLast().body()).doesNotContainIgnoringCase("thinkingLevel");
+
+        responseBody = """
+                {"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
+                 "content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn","stop_sequence":null,
+                 "usage":{"input_tokens":5,"output_tokens":1}}
+                """;
+        ChatClient.builder(ChatModelRegistry.build(settings(AiProvider.ANTHROPIC, baseUrl()), true)).build().prompt().user("hi").call().content();
+        assertThat(requests.getLast().body()).contains("\"max_tokens\":64");
+    }
+
+    @Test
     void 키가_없으면_어느_화면에서_넣어야_하는지_알려준다() {
         AiSettings noKey = new AiSettings(AiProvider.ANTHROPIC, "", "", "", "", "claude-opus-5-5", "", "", "", "", "", "", "", "");
         assertThatThrownBy(() -> ChatModelRegistry.build(noKey))

@@ -12,6 +12,7 @@ import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.ai.google.genai.common.GoogleGenAiThinkingLevel;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
@@ -32,6 +33,8 @@ public class ChatModelRegistry {
     private static final Duration TIMEOUT = Duration.ofMinutes(5);
     /** SDK 자체 재시도는 한 번만. 한도에 걸리면 같은 키로 오래 기다리기보다 예비 키로 넘어가는 게 빠르다 */
     private static final int MAX_RETRIES = 1;
+    /** 연결 테스트는 짧게. 키·주소가 틀렸으면 바로 알고, 안 닿으면 5분이 아니라 30초 만에 끝낸다 */
+    static final Duration PING_TIMEOUT = Duration.ofSeconds(30);
 
     private final AiSettingsService settings;
     private final KeyPool pool;
@@ -68,12 +71,12 @@ public class ChatModelRegistry {
 
     /** 저장하기 전에 연결을 확인할 때. 짧은 질문 하나를 보낸다. */
     public String ping(AiSettings s) {
-        return ping(build(s));
+        return ping(build(s, true));
     }
 
     /** 예비 키 하나만 따로 확인할 때. */
     public String ping(AiKey key) {
-        return ping(build(key.applyTo(settings.current())));
+        return ping(build(key.applyTo(settings.current()), true));
     }
 
     private static String ping(ChatModel model) {
@@ -89,6 +92,16 @@ public class ChatModelRegistry {
     }
 
     static ChatModel build(AiSettings s) {
+        return build(s, false);
+    }
+
+    /**
+     * @param ping 연결 테스트용: 대기 30초, 재시도 없음, 생각(thinking)은 가장 짧게.
+     *             "OK" 한 마디라 판정 품질과 상관없고, 기다리는 시간만 줄인다
+     */
+    static ChatModel build(AiSettings s, boolean ping) {
+        Duration timeout = ping ? PING_TIMEOUT : TIMEOUT;
+        int retries = ping ? 0 : MAX_RETRIES;
         return switch (s.provider()) {
             case OLLAMA -> OllamaChatModel.builder()
                     .ollamaApi(OllamaApi.builder().baseUrl(s.ollamaUrl()).build())
@@ -102,10 +115,10 @@ public class ChatModelRegistry {
                 // 최신 Claude 모델은 temperature 를 받지 않는다 (보내면 400). 그래서 넣지 않는다
                 AnthropicChatOptions.Builder o = AnthropicChatOptions.builder()
                         .apiKey(s.anthropicApiKey())
-                        .timeout(TIMEOUT)
-                        .maxRetries(MAX_RETRIES);
+                        .timeout(timeout)
+                        .maxRetries(retries);
                 o.model(s.anthropicModel());
-                o.maxTokens(16000);
+                o.maxTokens(ping ? 64 : 16000);
                 if (!AiSettings.blank(s.anthropicBaseUrl())) {
                     o.baseUrl(s.anthropicBaseUrl());
                 }
@@ -115,8 +128,8 @@ public class ChatModelRegistry {
                 requireKey(s.openaiApiKey(), "OpenAI");
                 OpenAiResponsesChatOptions.Builder o = OpenAiResponsesChatOptions.builder()
                         .apiKey(s.openaiApiKey())
-                        .timeout(TIMEOUT)
-                        .maxRetries(MAX_RETRIES);
+                        .timeout(timeout)
+                        .maxRetries(retries);
                 o.model(s.openaiModel());
                 if (!AiSettings.blank(s.openaiBaseUrl())) {
                     o.baseUrl(s.openaiBaseUrl());
@@ -127,13 +140,17 @@ public class ChatModelRegistry {
                 requireKey(s.geminiApiKey(), "Google AI Studio(Gemini)");
                 // AI Studio 키 방식 (Vertex AI 아님). 주소를 비우면 generativelanguage.googleapis.com
                 Client.Builder c = Client.builder().apiKey(s.geminiApiKey()).vertexAI(false);
-                HttpOptions.Builder http = HttpOptions.builder().timeout((int) TIMEOUT.toMillis());
+                HttpOptions.Builder http = HttpOptions.builder().timeout((int) timeout.toMillis());
                 if (!AiSettings.blank(s.geminiBaseUrl())) {
                     http.baseUrl(s.geminiBaseUrl());
                 }
                 c.httpOptions(http.build());
                 GoogleGenAiChatOptions.Builder o = GoogleGenAiChatOptions.builder();
                 o.model(s.geminiModel());
+                if (ping) {
+                    // Gemini 3.x 는 기본으로 생각을 오래 한다(medium). 테스트는 low 로 (모든 모델이 받는 가장 낮은 값)
+                    o.thinkingLevel(GoogleGenAiThinkingLevel.LOW);
+                }
                 yield GoogleGenAiChatModel.builder().genAiClient(c.build()).options(o.build()).build();
             }
         };
