@@ -6,6 +6,8 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 
 - **규칙 세트 교체**: 표준 문서를 Markdown 규칙 세트로 넣으면 프로젝트마다 다른 표준으로 점검합니다.
 - **로컬 모델만으로 동작**: 기본 설정은 Ollama(채팅·임베딩)라 외부 API 없이 돌아갑니다. 외부 API를 쓸 수 없는 환경을 염두에 두고 설계했습니다.
+- **API 키로 클라우드 모델도**: PC 사양이 낮거나 회사에서 API 키를 주면, 웹 화면에서 판정 모델을 Claude / OpenAI 로 바꿔 씁니다. 재시작 없이 다음 리뷰부터 적용되고, 키는 암호화해서 저장합니다. 규칙 검색(임베딩)은 그대로 로컬입니다.
+- **웹 화면**: 대시보드, 리뷰 목록·상세(지적·PR 코멘트·영향도·테스트), PR 번호로 직접 리뷰, 정확도 측정 실행·비교, 규칙 보기, 설정.
 - **근거 없는 지적은 버림**: LLM이 낸 지적은 코드로 다시 확인해서, 검색된 규칙이 아니거나 이번 PR에서 바뀐 줄이 아니면 뺍니다.
 
 ![흐름도](docs/architecture.png)
@@ -17,7 +19,9 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 | 1 | 웹훅 → 작업 큐 → Diff 분석 + 표준 RAG → 근거 검증 → PR 코멘트 | 완료 |
 | 2 | 영향도 분석(JavaParser 호출 관계, Mapper XML), 관련 테스트 실행, 실패 시 재실행·원인 분석 | 완료 |
 | 3 | 변경별 모델 라우팅, Slack 알림, 샘플 PR 10개 측정 명령 | 완료 |
-| - | 실제 로컬 모델로 측정한 결과표 | 아직 (아래 "측정" 참고) |
+| 4 | 웹 화면(React) + 판정 모델 전환(로컬 Ollama / Claude / OpenAI), 로그인, API 키 암호화 저장 | 완료 |
+| - | 실제 로컬 모델로 측정한 결과표 | 1회차 완료, 2회차 대기 (아래 "측정" 참고) |
+| - | Claude / OpenAI 로 측정한 결과표 | 아직 (실제 API 키로 돌려 봐야 함) |
 | - | Gitea 연동 | 예정 (`ScmClient` 구현 하나 추가) |
 
 ## 동작 방식
@@ -52,6 +56,33 @@ FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TE
    끝까지 실패하면 실패 내용·호출 경로·바뀐 코드를 고성능 모델에 주고 원인 줄을 짚게 합니다. 이때도 바뀐 줄이 아니면 버립니다.
    PR 코드를 실행하는 일이라 기본은 꺼져 있고(`TESTS_MODE=off`), `docker` 모드는 메모리·CPU·프로세스 수를 제한한 일회용 컨테이너에서 돌립니다.
 10. **PR 코멘트·Slack** 같은 PR에 다시 푸시하면 기존 코멘트를 고칩니다. Slack 에는 요약과 PR 링크만 보내고, 머지는 사람이 합니다.
+
+## 웹 화면
+
+`docker compose --profile server up -d --build` 로 띄우고 http://localhost:8080 에 들어가 `admin` / `ADMIN_PASSWORD` 로 로그인합니다.
+(`ADMIN_PASSWORD` 를 비워 두면 서버 로그에 임시 비밀번호가 찍힙니다.)
+
+| 화면 | 하는 일 |
+|---|---|
+| 대시보드 | 리뷰 수·지적 수·평균 처리 시간, 최근 14일 리뷰 수, 자주 걸린 규칙, 최근 정확도 측정 |
+| 리뷰 | 목록(상태·저장소로 거르기), **PR 번호로 직접 리뷰** (웹훅 없이), 상세에서 단계 진행·지적과 해당 코드·뺀 지적·PR 코멘트 원문·영향 경로·테스트 결과, 다시 돌리기 |
+| 정확도 측정 | 샘플 PR 10개를 지금 모델로 돌리고 진행률 표시, 회차별 재현율·정밀도 그래프로 모델끼리 비교. 명령줄 측정도 같이 기록됨 |
+| 규칙 | 규칙 세트·색인 수, 규칙마다 적용 계층·출처·단서 |
+| 설정 | 판정 모델 고르기(로컬 Ollama / Claude / OpenAI), API 키, 모델 이름, 라우팅(가벼운/고성능), **연결 테스트** |
+
+![설정 화면](docs/screenshots/settings.png)
+![리뷰 상세](docs/screenshots/review-detail.png)
+
+> 캡처는 화면 확인용 데모 데이터(가짜 모델 응답)로 찍었습니다. 정확도 수치는 아래 "측정 기록"만 실제 값입니다.
+
+판정 모델 설정은 이렇게 동작합니다.
+- 처음 값은 환경 변수(`AI_PROVIDER`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` …)에서 오고, 화면에서 저장하면 DB(`app_setting`) 값이 우선합니다.
+- API 키는 AES-256-GCM 으로 암호화해서 저장하고, 화면·API 응답에는 앞뒤 4자리만 보냅니다. 암호화 키는 `APP_SECRET_KEY`, 없으면 `data/secret.key` 를 만들어 씁니다(DB 와 따로 보관).
+- 저장하면 다음 호출부터 새 모델을 씁니다(재시작 없음). 최신 Claude 모델은 `temperature` 를 받지 않아 보내지 않고, OpenAI 는 Responses API 로 부릅니다.
+- 클라우드를 고르면 바뀐 코드 일부와 검색된 규칙이 그 회사 API 로 나갑니다. 화면에도 이 안내를 띄웁니다.
+- 화면과 `/api/**` 는 로그인(세션 + CSRF)이 필요하고, 웹훅은 로그인 대신 HMAC 서명으로 확인합니다. `WEBHOOK_SECRET` 이 없으면 웹훅만 꺼지고 화면은 그대로 씁니다.
+
+화면 개발: `cd web && npm ci && npm run dev` (http://localhost:5173, API 는 8080 으로 넘김). `npm run build` 하면 Gradle 빌드가 결과를 jar 에 넣습니다.
 
 ## 규칙 세트
 
@@ -88,8 +119,12 @@ docker compose exec ollama ollama pull bge-m3
 docker compose exec ollama ollama pull qwen2.5-coder:7b
 docker compose run --rm --build eval                   # 샘플 PR 10개 측정 → eval-results/
 
-export WEBHOOK_SECRET=아무-비밀값 GITHUB_TOKEN=ghp_...  # PR 조회·코멘트 권한
-docker compose --profile server up -d --build          # 웹훅 받는 에이전트 서버
+export ADMIN_PASSWORD=화면-비밀번호 GITHUB_TOKEN=ghp_...  # 화면 로그인, PR 조회·코멘트 권한
+export WEBHOOK_SECRET=아무-비밀값                       # GitHub 웹훅을 받을 때만
+docker compose --profile server up -d --build          # 웹 화면 + 에이전트 서버 → http://localhost:8080
+
+# 측정을 클라우드 모델로 (화면의 "정확도 측정" 탭에서도 가능)
+AI_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... docker compose run --rm eval
 ```
 
 GitHub 저장소 Settings → Webhooks 에 `http://<서버>:8080/webhooks/github`, Content type `application/json`,
@@ -97,14 +132,18 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 
 | 설정 | 기본값 | 설명 |
 |---|---|---|
-| `CHAT_MODEL` | `qwen2.5-coder:7b` | 판정 모델 |
+| `AI_PROVIDER` | `ollama` | 판정 모델 처음 기본값: `ollama` / `anthropic` / `openai` (화면에서 바꾸면 화면 값 우선) |
+| `CHAT_MODEL` | `qwen2.5-coder:7b` | Ollama 판정 모델 |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | (비어 있음) / `claude-opus-5-5` | Claude 로 판정할 때 |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | (비어 있음) / `gpt-6.2-sol` | OpenAI 로 판정할 때 |
+| `ADMIN_PASSWORD` | (비어 있음) | 화면 로그인 비밀번호 (`ADMIN_USERNAME` 기본 `admin`). 비우면 시작할 때 임시 비밀번호를 로그에 찍음 |
+| `APP_SECRET_KEY` | (비어 있음) | 화면에서 넣은 API 키 암호화용. 비우면 `DATA_DIR/secret.key` 생성 |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `bge-m3` / `1024` | 임베딩 모델과 차원 (모델을 바꾸면 차원도 맞춰야 함) |
 | `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise 면 `https://<호스트>/api/v3` |
 | `LIGHT_MODEL` / `HEAVY_MODEL` | (비어 있음) | 둘 다 정하면 파일마다 모델을 골라 씀 (예: `qwen2.5-coder:3b` / `qwen2.5-coder:14b`) |
 | `TESTS_MODE` | `off` | `off` / `process`(이 서버에서 실행, 믿을 수 있는 저장소만) / `docker`(일회용 컨테이너) |
 | `SLACK_WEBHOOK_URL` | (비어 있음) | Slack Incoming Webhook 주소 |
 | `GITHUB_CLONE_URL` | `https://github.com` | 영향도 분석·테스트용으로 코드를 받을 주소 |
-| `SPRING_PROFILES_ACTIVE=cloud` | | 판정만 Claude API 로 (임베딩은 로컬 유지), `ANTHROPIC_API_KEY` 필요 |
 
 ## 측정
 
@@ -163,10 +202,13 @@ JDK 21 이 있으면 `./gradlew bootRun --args='--spring.profiles.active=eval'` 
 - 통합 테스트(Testcontainers, `pgvector/pgvector:pg17`): 웹훅 → 큐 → 파이프라인 → 코멘트,
   실패 후 끝난 단계 건너뛰기, 테스트 계속 실패 → 실패한 것만 재실행 → 원인 분석, 재실행 통과 → 불안정 테스트 표시,
   코드를 못 받아도 표준 점검은 올리기, 재시도 소진 시 `FAILED`, 워커 4개가 작업 40개를 동시에 꺼낼 때 중복 없음,
-  측정 명령이 케이스 10개를 끝까지 돌리는지.
+  측정 명령이 케이스 10개를 끝까지 돌리는지,
+  화면 API(로그인·CSRF, API 키 암호화 저장과 가림, PR 번호로 리뷰 → 목록·상세·다시 돌리기, 대시보드 집계, 규칙).
+- Claude / OpenAI 연결: 가짜 HTTP 서버를 띄워 설정한 키·주소·모델로 Messages API / Responses API 요청이 나가는지,
+  Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
 
 ## 기술
 
-Java 21 · Spring Boot 4.2 · Spring AI 2.1 · PostgreSQL + pgvector · Flyway · JavaParser · Ollama · Testcontainers
+Java 21 · Spring Boot 4.2 · Spring AI 2.1 (Ollama · Anthropic · OpenAI) · Spring Security · PostgreSQL + pgvector · Flyway · JavaParser · Testcontainers · React 19 + TypeScript + Vite · Recharts

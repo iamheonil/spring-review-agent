@@ -1,0 +1,7 @@
+build/
+.gradle/
+web/node_modules/
+web/dist/
+eval-results/
+data/
+.git/

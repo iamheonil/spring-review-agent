@@ -174,12 +174,28 @@ LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b docker compose run --r
 | 컨테이너가 갑자기 죽음 (exit 137) | 메모리 부족. `.wslconfig` 메모리를 늘리거나 작은 모델 사용 |
 | `git apply` 실패 | 저장소를 받은 뒤 줄바꿈이 바뀐 경우. `git config core.autocrlf false` 후 다시 clone |
 
-## (참고) 웹훅 서버로 띄우기
+## 웹 화면으로 쓰기
 
-측정이 아니라 실제 GitHub PR 에 코멘트를 달게 하려면 서버 모드로 띄웁니다.
-PC 는 외부에서 접속할 수 없으니 GitHub 웹훅을 받으려면 터널(예: ngrok)이 필요합니다. 이건 측정 뒤에 같이 해도 됩니다.
+측정·리뷰·설정을 브라우저에서 하려면 서버 모드로 띄웁니다. (3·4단계까지 해 둔 상태에서)
 
 ```powershell
-$env:WEBHOOK_SECRET="아무-비밀값"; $env:GITHUB_TOKEN="ghp_..."
+$env:ADMIN_PASSWORD="화면-비밀번호"; $env:GITHUB_TOKEN="ghp_..."   # GITHUB_TOKEN 은 PR 리뷰할 때만
 docker compose --profile server up -d --build
 ```
+
+http://localhost:8080 → `admin` / 위 비밀번호로 로그인.
+
+- **설정** 탭에서 판정 모델을 고릅니다. GPU 가 없어 느리면 **Claude API** 나 **OpenAI API** 를 고르고 키를 넣은 뒤 **연결 테스트** → **저장**.
+  키는 암호화해서 DB 에 저장되고, 화면에는 앞뒤 4자리만 보입니다. 규칙 검색은 계속 로컬 Ollama(bge-m3)를 쓰니 Ollama 컨테이너는 켜 둡니다.
+- **정확도 측정** 탭의 **측정 시작**은 `docker compose run --rm eval` 과 같은 측정을 지금 설정된 모델로 돌립니다. 모델을 바꿔 가며 돌리면 그래프로 비교됩니다.
+  (테스트 실패 감지까지 재려면 서버를 `$env:TESTS_MODE="process"` 로 띄웁니다)
+- **리뷰** 탭에서 `owner/name` 과 PR 번호를 넣으면 웹훅 없이 바로 리뷰하고 PR 에 코멘트를 답니다.
+- 화면 값이 환경 변수보다 우선합니다. 단, `docker compose run --rm eval` 명령줄 측정은 환경 변수가 우선합니다:
+
+```powershell
+$env:AI_PROVIDER="anthropic"; $env:ANTHROPIC_API_KEY="sk-ant-..."
+docker compose run --rm eval
+Remove-Item Env:AI_PROVIDER, Env:ANTHROPIC_API_KEY
+```
+
+GitHub 웹훅까지 받으려면 `$env:WEBHOOK_SECRET` 도 넣고, PC 는 밖에서 접속할 수 없으니 터널(예: ngrok)이 필요합니다.

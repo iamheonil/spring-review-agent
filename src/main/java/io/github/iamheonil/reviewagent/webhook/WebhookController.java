@@ -33,7 +33,12 @@ public class WebhookController {
     private final JsonMapper jsonMapper;
 
     public WebhookController(ReviewProperties properties, ReviewJobRepository jobs, JsonMapper jsonMapper) {
-        this.verifier = new WebhookSignatureVerifier(properties.github().webhookSecret());
+        // 비밀값이 없으면 웹훅만 끈다 (화면에서 PR 번호로 직접 리뷰하는 건 그대로 쓸 수 있게)
+        String secret = properties.github().webhookSecret();
+        this.verifier = secret.isBlank() ? null : new WebhookSignatureVerifier(secret);
+        if (verifier == null) {
+            log.warn("WEBHOOK_SECRET 이 없어 GitHub 웹훅을 받지 않습니다 (화면에서 PR 번호로 직접 리뷰는 가능)");
+        }
         this.jobs = jobs;
         this.jsonMapper = jsonMapper;
     }
@@ -45,6 +50,9 @@ public class WebhookController {
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
             @RequestBody byte[] payload) {
 
+        if (verifier == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "WEBHOOK_SECRET not configured"));
+        }
         if (!verifier.isValid(payload, signature)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "invalid signature"));
         }

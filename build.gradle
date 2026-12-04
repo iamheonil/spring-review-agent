@@ -57,3 +57,8 @@ tasks.named('test') {
     // -Deval.real-tests=true 처럼 eval.* 옵션을 테스트 JVM 으로 넘긴다
     systemProperties System.getProperties().findAll { it.key.toString().startsWith('eval.') }
 }
+
+// React 화면(web/)을 빌드해 두었으면 Spring Boot 정적 파일로 같이 넣는다 (cd web && npm ci && npm run build)
+tasks.named('processResources') {
+    from('web/dist') { into 'static' }
+}

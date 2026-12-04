@@ -6,3 +6,4 @@ out/
 .vscode/
 .env
 eval-results/
+data/

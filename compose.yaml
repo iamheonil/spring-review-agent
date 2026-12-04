@@ -1,6 +1,6 @@
 # docker compose up -d            → DB + 로컬 모델(Ollama)만 띄운다
 # docker compose run --rm eval    → 샘플 PR 10개로 측정 (결과: eval-results/)
-# docker compose --profile server up -d → 웹훅을 받는 에이전트 서버까지 띄운다 (WEBHOOK_SECRET 필요)
+# docker compose --profile server up -d --build → 웹 화면 + 웹훅 서버 (http://localhost:8080, ADMIN_PASSWORD 로 로그인)
 # 인터넷이 막힌 환경에서는 이미지와 모델을 미리 받아 두면 그대로 동작한다.
 services:
   postgres:
@@ -36,19 +36,30 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/review
       OLLAMA_URL: http://ollama:11434
+      # 판정 모델 처음 기본값. 화면(설정)에서 바꾸면 화면 값이 우선한다
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5-coder:7b}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       LIGHT_MODEL: ${LIGHT_MODEL:-}
       HEAVY_MODEL: ${HEAVY_MODEL:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}     # 비우면 로그에 임시 비밀번호가 찍힌다
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}     # 화면에서 넣은 API 키 암호화용. 비우면 data 볼륨에 키 파일 생성
       GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}   # 비어 있으면 서버가 시작하지 않음
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}   # 비우면 웹훅만 꺼짐 (화면에서 PR 번호로 리뷰는 가능)
       TESTS_MODE: ${TESTS_MODE:-off}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      DATA_DIR: /app/data
     ports:
       - "8080:8080"
     volumes:
       - ./rulesets:/app/rulesets:ro
+      - ./samples:/app/samples:ro         # 화면의 "정확도 측정" 용
+      - ./eval-results:/app/eval-results
+      - appdata:/app/data
+      - gradle-cache:/root/.gradle
 
   eval:
     build: .
@@ -62,11 +73,18 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/review
       OLLAMA_URL: http://ollama:11434
+      # 측정은 여기 값이 화면 설정보다 우선. 클라우드로 재려면 AI_PROVIDER=anthropic ANTHROPIC_API_KEY=... 를 붙인다
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5-coder:7b}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
       LIGHT_MODEL: ${LIGHT_MODEL:-}
       HEAVY_MODEL: ${HEAVY_MODEL:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
       TESTS_MODE: ${TESTS_MODE:-process}   # 샘플 앱 테스트를 컨테이너 안에서 실행
+      DATA_DIR: /app/data
     volumes:
       - ./rulesets:/app/rulesets:ro
       - ./samples:/app/samples:ro
@@ -77,3 +95,4 @@ volumes:
   pgdata:
   ollama:
   gradle-cache:
+  appdata:
