@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "review.top-k=13",
         "review.workspace-dir=build/eval-workspaces",
         "eval.output-dir=build/eval-results",
+        "eval.exit-after-run=false",
         "spring.main.web-application-type=none",
 })
 class EvalRunnerIntegrationTest {

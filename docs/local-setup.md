@@ -1,0 +1,178 @@
+# 내 PC에서 Docker로 돌려 보기
+
+Docker 를 처음 써도 따라 할 수 있게 적었습니다. **Windows 기준**이고, Mac 은 다른 점만 따로 적었습니다.
+JDK 나 PostgreSQL 은 PC 에 설치하지 않아도 됩니다. 전부 Docker 컨테이너 안에서 돕니다.
+
+끝까지 하면 `eval-results/eval-날짜-시각.md` 파일이 생기고, 샘플 PR 10개를 실제 모델로 점검한 결과표가 들어 있습니다.
+
+## 0. 준비물
+
+| 항목 | 기준 |
+|---|---|
+| 메모리 | 16GB 이상 권장 (7B 모델이 약 5~6GB 사용) |
+| 디스크 | 여유 15GB 이상 (Docker 이미지 + 모델 약 6GB + Gradle 캐시) |
+| 시간 | 처음 한 번은 다운로드 때문에 30분~1시간, 그 뒤 측정은 CPU 기준 케이스당 수십 초~몇 분 |
+
+## 1. Docker Desktop 설치
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) 에서 Windows 용을 받아 설치합니다.
+   설치 중 **"Use WSL 2 instead of Hyper-V"** 가 나오면 체크한 채로 둡니다.
+2. 설치가 끝나면 재부팅하고 Docker Desktop 을 실행합니다. 왼쪽 아래가 **Engine running** (초록색)이면 준비 끝입니다.
+   - "WSL 2 installation is incomplete" 가 뜨면 PowerShell 을 **관리자 권한**으로 열고 `wsl --install` 후 재부팅합니다.
+3. PowerShell 에서 확인합니다.
+
+```powershell
+docker --version
+docker compose version
+docker run --rm hello-world
+```
+
+`Hello from Docker!` 가 나오면 됩니다.
+
+### (Windows) Docker 가 쓸 메모리 늘리기
+
+WSL 2 는 기본으로 PC 메모리의 절반만 씁니다. 16GB PC 면 8GB 라 7B 모델이 빠듯할 수 있습니다.
+`C:\Users\<내 계정>\.wslconfig` 파일을 만들고 아래처럼 적은 뒤, PowerShell 에서 `wsl --shutdown` 하고 Docker Desktop 을 다시 켭니다.
+
+```ini
+[wsl2]
+memory=12GB
+```
+
+## 2. 코드 받기
+
+Git 이 없으면 [Git for Windows](https://git-scm.com/download/win) 를 먼저 설치합니다.
+
+```powershell
+cd $HOME
+git clone https://github.com/iamheonil/spring-review-agent.git
+cd spring-review-agent
+```
+
+> 저장소가 비공개면 GitHub 로그인 창이 뜹니다. 로그인하면 됩니다.
+> 줄바꿈은 저장소의 `.gitattributes` 가 LF 로 고정하므로 따로 설정할 것은 없습니다.
+
+## 3. DB 와 로컬 모델 띄우기
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+`postgres` 와 `ollama` 두 개가 `running` (postgres 는 `healthy`) 이면 됩니다.
+PostgreSQL 은 PC 의 5433 포트로 열리므로, PC 에 PostgreSQL 이 이미 있어도 부딪히지 않습니다.
+
+## 4. 모델 받기 (처음 한 번만)
+
+```powershell
+docker compose exec ollama ollama pull bge-m3
+docker compose exec ollama ollama pull qwen2.5-coder:7b
+docker compose exec ollama ollama list
+```
+
+- `bge-m3` (약 1.2GB): 규칙 검색용 임베딩 모델
+- `qwen2.5-coder:7b` (약 4.7GB): 판정 모델
+
+모델은 Docker 볼륨에 저장되므로 컨테이너를 껐다 켜도 다시 받지 않습니다.
+
+## 5. 측정 돌리기
+
+```powershell
+docker compose run --rm --build eval
+```
+
+처음에는 에이전트 이미지를 빌드하고(몇 분), 샘플 앱 테스트용 Gradle 의존성을 받습니다.
+로그에 케이스마다 아래 같은 줄이 나오고, 다 끝나면 컨테이너가 알아서 종료됩니다.
+
+```
+[01-controller-calls-mapper] 컨트롤러에서 Mapper 직접 호출 → 맞힘 1 / 놓침 0 / 잘못 0 (12345 ms)
+...
+측정 결과: /app/eval-results/eval-20261204-153000.md
+```
+
+결과는 PC 의 `spring-review-agent\eval-results\` 폴더에 생깁니다.
+
+```powershell
+explorer eval-results
+```
+
+### 라우팅(가벼운/고성능 모델)까지 보고 싶으면
+
+모델을 하나 더 받고, 환경 변수를 붙여서 다시 돌립니다.
+
+```powershell
+docker compose exec ollama ollama pull qwen2.5-coder:3b
+$env:LIGHT_MODEL="qwen2.5-coder:3b"; $env:HEAVY_MODEL="qwen2.5-coder:7b"
+docker compose run --rm eval
+Remove-Item Env:LIGHT_MODEL, Env:HEAVY_MODEL
+```
+
+### 다른 모델로 비교하고 싶으면
+
+```powershell
+docker compose exec ollama ollama pull qwen2.5-coder:14b
+$env:CHAT_MODEL="qwen2.5-coder:14b"
+docker compose run --rm eval
+Remove-Item Env:CHAT_MODEL
+```
+
+## 6. 결과 보내기
+
+`eval-results\` 안의 `.md` 파일을 그대로 보내 주면 됩니다. 여러 번 돌렸으면 전부 보내도 됩니다.
+PC 사양(CPU, 메모리, GPU 유무)도 같이 알려 주면 처리 시간을 해석할 때 씁니다.
+
+## 7. 끄기 / 지우기
+
+```powershell
+docker compose stop          # 잠시 끄기 (모델·DB 유지)
+docker compose down          # 컨테이너 지우기 (모델·DB 볼륨은 유지)
+docker compose down -v       # 볼륨까지 전부 지우기 (모델 다시 받아야 함)
+```
+
+## Mac 에서 다른 점
+
+- Docker Desktop 은 Apple Silicon(M1~) / Intel 중 맞는 걸 받습니다. `.wslconfig` 대신 Docker Desktop → Settings → Resources 에서 Memory 를 12GB 정도로 올립니다.
+- 터미널 명령은 같습니다. 환경 변수만 이렇게 씁니다.
+
+```bash
+LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b docker compose run --rm eval
+```
+
+- Docker 컨테이너 안에서는 Mac GPU 를 못 써서 CPU 로 돕니다. 빠르게 돌리고 싶으면 Mac 에 [Ollama 앱](https://ollama.com/download)을 직접 설치하고
+  `OLLAMA_URL=http://host.docker.internal:11434 docker compose run --rm eval` 처럼 컨테이너가 Mac 의 Ollama 를 쓰게 할 수 있습니다.
+  (이 경우 모델은 Mac 터미널에서 `ollama pull ...` 로 받습니다)
+
+## (선택) NVIDIA GPU 가 있는 Windows PC
+
+`compose.yaml` 의 `ollama` 서비스에 아래를 추가하면 GPU 로 돌아서 훨씬 빠릅니다. (NVIDIA 드라이버 최신 버전 필요)
+
+```yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+```
+
+## 막힐 때
+
+| 증상 | 해결 |
+|---|---|
+| `Cannot connect to the Docker daemon` | Docker Desktop 이 켜져 있는지 확인 (왼쪽 아래 Engine running) |
+| `port is already allocated` (5433 / 11434) | 그 포트를 쓰는 프로그램을 끄거나 `compose.yaml` 의 왼쪽 포트 번호를 바꿈 |
+| `Failed to pull model 'bge-m3'` | 4단계 모델 받기를 안 했거나 이름이 다름. `docker compose exec ollama ollama list` 로 확인 |
+| 측정이 너무 느림 | 정상입니다(CPU). 3b 모델로 먼저 돌려 보거나 GPU 설정 |
+| 컨테이너가 갑자기 죽음 (exit 137) | 메모리 부족. `.wslconfig` 메모리를 늘리거나 작은 모델 사용 |
+| `git apply` 실패 | 저장소를 받은 뒤 줄바꿈이 바뀐 경우. `git config core.autocrlf false` 후 다시 clone |
+
+## (참고) 웹훅 서버로 띄우기
+
+측정이 아니라 실제 GitHub PR 에 코멘트를 달게 하려면 서버 모드로 띄웁니다.
+PC 는 외부에서 접속할 수 없으니 GitHub 웹훅을 받으려면 터널(예: ngrok)이 필요합니다. 이건 측정 뒤에 같이 해도 됩니다.
+
+```powershell
+$env:WEBHOOK_SECRET="아무-비밀값"; $env:GITHUB_TOKEN="ghp_..."
+docker compose --profile server up -d --build
+```

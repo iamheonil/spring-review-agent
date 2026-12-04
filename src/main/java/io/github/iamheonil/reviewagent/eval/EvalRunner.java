@@ -62,11 +62,15 @@ public class EvalRunner implements ApplicationRunner {
     private final ReviewProperties properties;
     private final Path casesDir;
     private final Path outputDir;
+    private final boolean exitAfterRun;
+    private final org.springframework.context.ConfigurableApplicationContext context;
 
     public EvalRunner(ReviewJobRepository jobs, ReviewPipeline pipeline, StepStore steps, LocalScmClient scm,
                       JdbcClient jdbc, JsonMapper jsonMapper, ReviewProperties properties,
                       @Value("${eval.cases-dir:samples/cases}") String casesDir,
-                      @Value("${eval.output-dir:eval-results}") String outputDir) {
+                      @Value("${eval.output-dir:eval-results}") String outputDir,
+                      @Value("${eval.exit-after-run:true}") boolean exitAfterRun,
+                      org.springframework.context.ConfigurableApplicationContext context) {
         this.jobs = jobs;
         this.pipeline = pipeline;
         this.steps = steps;
@@ -76,12 +80,18 @@ public class EvalRunner implements ApplicationRunner {
         this.properties = properties;
         this.casesDir = Path.of(casesDir);
         this.outputDir = Path.of(outputDir);
+        this.exitAfterRun = exitAfterRun;
+        this.context = context;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         Path report = evaluate();
         log.info("측정 결과: {}", report.toAbsolutePath());
+        if (exitAfterRun) {
+            // 측정이 끝나면 컨테이너도 끝나게 한다
+            System.exit(org.springframework.boot.SpringApplication.exit(context, () -> 0));
+        }
     }
 
     public Path evaluate() {

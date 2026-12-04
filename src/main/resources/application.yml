@@ -2,7 +2,7 @@ spring:
   application:
     name: spring-review-agent
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/review}
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/review}
     username: ${DB_USER:review}
     password: ${DB_PASSWORD:review}
   ai:

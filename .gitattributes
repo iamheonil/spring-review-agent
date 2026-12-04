@@ -1,2 +1,6 @@
-gradlew text eol=lf
+# Windows 에서 받아도 줄바꿈이 LF 로 유지되게 한다.
+# (샘플 PR diff 를 git apply 할 때와 컨테이너 안에서 gradlew 를 실행할 때 CRLF 면 실패한다)
+* text=auto eol=lf
 *.bat text eol=crlf
+*.png binary
+*.jar binary

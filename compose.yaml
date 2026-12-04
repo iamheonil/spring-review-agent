@@ -1,4 +1,6 @@
-# docker compose up 한 번으로 DB, 로컬 모델(Ollama), 에이전트를 같이 띄운다.
+# docker compose up -d            → DB + 로컬 모델(Ollama)만 띄운다
+# docker compose run --rm eval    → 샘플 PR 10개로 측정 (결과: eval-results/)
+# docker compose --profile server up -d → 웹훅을 받는 에이전트 서버까지 띄운다 (WEBHOOK_SECRET 필요)
 # 인터넷이 막힌 환경에서는 이미지와 모델을 미리 받아 두면 그대로 동작한다.
 services:
   postgres:
@@ -8,7 +10,7 @@ services:
       POSTGRES_USER: review
       POSTGRES_PASSWORD: review
     ports:
-      - "5432:5432"
+      - "5433:5432"   # PC 에 PostgreSQL 이 이미 있어도 부딪히지 않게 5433
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,6 +27,7 @@ services:
 
   agent:
     build: .
+    profiles: ["server"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -39,7 +42,7 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
       GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?WEBHOOK_SECRET 를 설정하세요}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}   # 비어 있으면 서버가 시작하지 않음
       TESTS_MODE: ${TESTS_MODE:-off}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
     ports:
@@ -47,6 +50,30 @@ services:
     volumes:
       - ./rulesets:/app/rulesets:ro
 
+  eval:
+    build: .
+    profiles: ["eval"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    command: ["--spring.profiles.active=eval"]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/review
+      OLLAMA_URL: http://ollama:11434
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5-coder:7b}
+      LIGHT_MODEL: ${LIGHT_MODEL:-}
+      HEAVY_MODEL: ${HEAVY_MODEL:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      TESTS_MODE: ${TESTS_MODE:-process}   # 샘플 앱 테스트를 컨테이너 안에서 실행
+    volumes:
+      - ./rulesets:/app/rulesets:ro
+      - ./samples:/app/samples:ro
+      - ./eval-results:/app/eval-results
+      - gradle-cache:/root/.gradle      # 샘플 앱 의존성을 한 번만 받게
+
 volumes:
   pgdata:
   ollama:
+  gradle-cache:

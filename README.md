@@ -79,12 +79,16 @@ review:
 
 ## 실행
 
+**처음이면 [내 PC에서 Docker로 돌려 보기](docs/local-setup.md) 를 따라 하세요.** (Windows/Mac, JDK 설치 없이)
+
 ```bash
-export WEBHOOK_SECRET=아무-비밀값
-export GITHUB_TOKEN=ghp_...        # PR 조회·코멘트 권한
-docker compose up -d
-docker compose exec ollama ollama pull qwen2.5-coder:7b
+docker compose up -d                                   # DB + 로컬 모델(Ollama)
 docker compose exec ollama ollama pull bge-m3
+docker compose exec ollama ollama pull qwen2.5-coder:7b
+docker compose run --rm --build eval                   # 샘플 PR 10개 측정 → eval-results/
+
+export WEBHOOK_SECRET=아무-비밀값 GITHUB_TOKEN=ghp_...  # PR 조회·코멘트 권한
+docker compose --profile server up -d --build          # 웹훅 받는 에이전트 서버
 ```
 
 GitHub 저장소 Settings → Webhooks 에 `http://<서버>:8080/webhooks/github`, Content type `application/json`,
@@ -119,15 +123,8 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 | 09 | 위반 없는 4계층 변경 | 지적 없어야 함 (잘못된 지적 확인용) |
 | 10 | VIP 할인율 10% → 15% 버그 | 지적 없음, 관련 테스트 실패 + 원인 줄 지목 |
 
-실제 모델로 돌리려면:
-
-```bash
-docker compose up -d postgres ollama
-docker compose exec ollama ollama pull bge-m3
-docker compose exec ollama ollama pull qwen2.5-coder:7b
-./gradlew bootRun --args='--spring.profiles.active=eval'
-# 라우팅까지 보려면 LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b 를 붙이고 두 모델을 받아 둔다
-```
+실제 모델로 돌리려면 위 "실행"의 `docker compose run --rm --build eval` 을 쓰면 됩니다. 자세한 순서는 [docs/local-setup.md](docs/local-setup.md).
+JDK 21 이 있으면 `./gradlew bootRun --args='--spring.profiles.active=eval'` 로도 돌릴 수 있습니다 (DB 는 localhost:5433).
 
 `eval-results/eval-<시각>.md` 에 맞힌 지적 / 놓친 지적 / 잘못된 지적, 재현율·정밀도, 테스트 실패 감지, 케이스별 처리 시간이 남습니다.
 샘플 앱의 테스트도 실제로 돌리므로 처음 한 번은 Gradle 의존성을 받습니다. (`TESTS_MODE=off` 로 끌 수 있음)
