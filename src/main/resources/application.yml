@@ -10,6 +10,8 @@ spring:
       # local 프로필: 채팅·임베딩 모두 Ollama (인터넷 없이 동작)
       chat: ollama
       embedding: ollama
+      # Spring AI 2.1 의 decision 모델(d1-omni)은 쓰지 않는다. 켜 두면 시작할 때 모델을 받으려다 실패한다
+      decision: none
     ollama:
       base-url: ${OLLAMA_URL:http://localhost:11434}
       init:

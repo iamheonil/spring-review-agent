@@ -130,6 +130,14 @@ class ReviewFlowIntegrationTest {
         worker = new ReviewJobWorker(jobs, pipeline, properties);
     }
 
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test
+    void 쓰지_않는_decision_모델은_만들지_않는다() {
+        // 만들면 시작할 때 d1-omni 모델을 받으려다 실패한다 (Spring AI 2.1 기본값)
+        assertThat(context.getBeanNamesForType(org.springframework.ai.ollama.OllamaDecisionModel.class)).isEmpty();
+    }
+
     @Test
     void 서명이_틀린_웹훅은_401() throws Exception {
         mvc.perform(post("/webhooks/github")

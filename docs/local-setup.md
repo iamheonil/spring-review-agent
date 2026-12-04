@@ -73,6 +73,12 @@ docker compose exec ollama ollama list
 - `bge-m3` (약 1.2GB): 규칙 검색용 임베딩 모델
 - `qwen2.5-coder:7b` (약 4.7GB): 판정 모델
 
+`ollama list` 에 두 모델이 보이면 설치된 것입니다. 실제로 답하는지도 한 번 확인해 볼 수 있습니다 (CPU 면 첫 답까지 수십 초).
+
+```powershell
+docker compose exec ollama ollama run qwen2.5-coder:7b "자바로 hello world 한 줄만"
+```
+
 모델은 Docker 볼륨에 저장되므로 컨테이너를 껐다 켜도 다시 받지 않습니다.
 
 ## 5. 측정 돌리기
@@ -163,6 +169,7 @@ LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b docker compose run --r
 | `Cannot connect to the Docker daemon` | Docker Desktop 이 켜져 있는지 확인 (왼쪽 아래 Engine running) |
 | `port is already allocated` (5433 / 11434) | 그 포트를 쓰는 프로그램을 끄거나 `compose.yaml` 의 왼쪽 포트 번호를 바꿈 |
 | `Failed to pull model 'bge-m3'` | 4단계 모델 받기를 안 했거나 이름이 다름. `docker compose exec ollama ollama list` 로 확인 |
+| `Failed to pull model 'd1-omni:600m'` | 예전 버전 코드. `git pull` 후 `docker compose run --rm --build eval` (2026-12-04 수정) |
 | 측정이 너무 느림 | 정상입니다(CPU). 3b 모델로 먼저 돌려 보거나 GPU 설정 |
 | 컨테이너가 갑자기 죽음 (exit 137) | 메모리 부족. `.wslconfig` 메모리를 늘리거나 작은 모델 사용 |
 | `git apply` 실패 | 저장소를 받은 뒤 줄바꿈이 바뀐 경우. `git config core.autocrlf false` 후 다시 clone |
