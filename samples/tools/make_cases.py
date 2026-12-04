@@ -2,7 +2,7 @@
 """demo-app 에 변경을 하나씩 가해 samples/cases/<id>/change.diff 를 만든다.
 
 expected.json
-  findings : 있어야 하는 지적 [{ruleId, path, match}] (match 가 들어 있는 '추가된 줄'의 줄 번호와 맞춰 본다)
+  findings : 있어야 하는 지적 [{ruleId, path, match}] (match(문자열 또는 문자열 목록)가 들어 있는 '추가된 줄'의 줄 번호와 맞춰 본다)
   testsFail: 관련 테스트가 실패해야 하면 true
   suspect  : 실패 원인으로 짚어야 하는 줄의 일부 문자열
 """
@@ -110,7 +110,9 @@ public class OrderEventPublisher {
     }
 }
 """)
-    return {"findings": [{"ruleId": "DI-001", "path": f"{PKG}/OrderEventPublisher.java", "match": "@Autowired"}]}
+    # 애너테이션 줄과 바로 아래 필드 줄은 하나의 선언이라 둘 다 정답으로 본다
+    return {"findings": [{"ruleId": "DI-001", "path": f"{PKG}/OrderEventPublisher.java",
+                          "match": ["@Autowired", "private OrderMapper orderMapper;"]}]}
 
 
 def c08(w):  # 로그에 비밀번호

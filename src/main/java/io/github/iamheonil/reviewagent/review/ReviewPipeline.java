@@ -45,7 +45,7 @@ import org.springframework.stereotype.Component;
 /**
  * PR 하나를 점검하는 순서.
  * <pre>
- * FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → TESTS ─(실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
+ * FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TESTS ─(실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
  *                                                          └─ 실패한 테스트만 다시 실행 (최대 maxReruns 회)
  * </pre>
  * 각 단계 결과는 {@link StepStore} 에 저장되어, 실패 후 다시 돌 때 끝난 단계는 건너뛴다.
@@ -60,6 +60,7 @@ public class ReviewPipeline {
     private final RuleRepository rules;
     private final StandardsJudge judge;
     private final FailureAnalyzer failureAnalyzer;
+    private final FindingChecker checker;
     private final TestRunner testRunner;
     private final ModelRouter router;
     private final SlackNotifier slack;
@@ -67,13 +68,14 @@ public class ReviewPipeline {
     private final ReviewProperties properties;
 
     public ReviewPipeline(ScmClient scm, RuleRetriever retriever, RuleRepository rules, StandardsJudge judge,
-                          FailureAnalyzer failureAnalyzer, TestRunner testRunner, ModelRouter router,
+                          FailureAnalyzer failureAnalyzer, FindingChecker checker, TestRunner testRunner, ModelRouter router,
                           SlackNotifier slack, StepStore steps, ReviewProperties properties) {
         this.scm = scm;
         this.retriever = retriever;
         this.rules = rules;
         this.judge = judge;
         this.failureAnalyzer = failureAnalyzer;
+        this.checker = checker;
         this.testRunner = testRunner;
         this.router = router;
         this.slack = slack;
@@ -100,6 +102,10 @@ public class ReviewPipeline {
         RetrievedRules retrieved = steps.run(job.id(), "RETRIEVE_RULES", RetrievedRules.class, () -> {
             Map<String, List<Rule>> byPath = new LinkedHashMap<>();
             for (FileDiff file : diff.files()) {
+                if (file.layer() == Layer.TEST) {
+                    byPath.put(file.path(), List.of());   // 테스트 코드는 표준 점검 대상이 아니다 (관례가 다름)
+                    continue;
+                }
                 List<Rule> found = retriever.retrieve(ruleset, file, properties.topK());
                 log.info("작업 {} {}: 검색된 규칙 {}개 {}", job.id(), file.path(), found.size(), found.stream().map(Rule::id).toList());
                 byPath.put(file.path(), found);
@@ -109,8 +115,11 @@ public class ReviewPipeline {
 
         JudgeResult judged = steps.run(job.id(), "JUDGE", JudgeResult.class, () -> judgeAll(job, diff, retrieved));
 
-        VerifiedFindings verified = steps.run(job.id(), "VERIFY", VerifiedFindings.class,
+        VerifiedFindings cited = steps.run(job.id(), "VERIFY", VerifiedFindings.class,
                 () -> CitationVerifier.verify(judged.findings(), diff.files(), retrieved.byPath()));
+
+        VerifiedFindings verified = steps.run(job.id(), "RECHECK", VerifiedFindings.class,
+                () -> recheck(job, ruleset, diff, cited));
 
         TestsResult tests = steps.run(job.id(), "TESTS", TestsResult.class, () -> runTests(job, workspace, impact));
 
@@ -152,6 +161,9 @@ public class ReviewPipeline {
         List<String> failed = new ArrayList<>();
         Map<String, String> routes = new LinkedHashMap<>();
         for (FileDiff file : diff.files()) {
+            if (file.layer() == Layer.TEST) {
+                continue;
+            }
             ModelRouter.Route route = router.routeFor(file);
             routes.put(file.path(), route.tier().name());
             try {
@@ -162,10 +174,41 @@ public class ReviewPipeline {
                 failed.add(file.path());
             }
         }
-        if (!diff.files().isEmpty() && failed.size() == diff.files().size()) {
+        if (!routes.isEmpty() && failed.size() == routes.size()) {
             throw new IllegalStateException("모든 파일 판정 실패 (모델 연결 확인 필요)");
         }
         return new JudgeResult(findings, failed, routes);
+    }
+
+    /**
+     * 단서(정규식)가 없는 규칙의 지적은 LLM 에 "이 줄이 이 규칙을 어겼나?"만 따로 물어 한 번 더 거른다.
+     * 단서가 있는 규칙은 이미 코드로 확인했으므로 건너뛴다.
+     */
+    private VerifiedFindings recheck(ReviewJob job, String ruleset, DiffResult diff, VerifiedFindings cited) {
+        if (!properties.recheck()) {
+            return cited;
+        }
+        Map<String, FileDiff> files = new LinkedHashMap<>();
+        diff.files().forEach(f -> files.put(f.path(), f));
+        List<Finding> kept = new ArrayList<>();
+        List<Finding> dropped = new ArrayList<>(cited.dropped());
+        for (Finding f : cited.kept()) {
+            Rule rule = rules.find(ruleset, f.ruleId()).orElse(null);
+            if (rule == null || rule.hasCue()) {
+                kept.add(f);
+                continue;
+            }
+            boolean ok;
+            try {
+                ok = checker.confirm(files.get(f.path()), rule, f, router.routeFor(files.get(f.path())).model());
+            } catch (RuntimeException e) {
+                log.warn("작업 {} 재확인 실패, 지적 유지 {}:{} {}: {}", job.id(), f.path(), f.line(), f.ruleId(), e.toString());
+                ok = true;
+            }
+            log.info("작업 {} 재확인 {}:{} {} → {}", job.id(), f.path(), f.line(), f.ruleId(), ok ? "유지" : "제외");
+            (ok ? kept : dropped).add(f);
+        }
+        return new VerifiedFindings(kept, dropped);
     }
 
     /**

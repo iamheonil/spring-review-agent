@@ -152,7 +152,7 @@ public final class ReportFormatter {
             md.append(" · 판정 실패 ").append(r.judged().failedFiles().size()).append("개");
         }
         if (!r.verified().dropped().isEmpty()) {
-            md.append(" · 근거를 확인하지 못해 뺀 지적 ").append(r.verified().dropped().size()).append("건");
+            md.append(" · 근거 확인·재확인에서 뺀 지적 ").append(r.verified().dropped().size()).append("건");
         }
         Map<String, Long> tiers = r.judged().routes().values().stream()
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));

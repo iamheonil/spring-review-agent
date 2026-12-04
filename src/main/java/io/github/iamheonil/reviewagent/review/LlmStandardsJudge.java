@@ -23,7 +23,9 @@ public class LlmStandardsJudge implements StandardsJudge {
             너는 Java/Spring 코드 리뷰어다. 아래 [규칙] 목록에 있는 규칙만 근거로, [변경 코드]가 규칙을 어긴 곳을 찾는다.
             - [규칙]에 없는 일반 상식, 취향, 다른 표준으로는 지적하지 않는다.
             - "+" 표시가 있는 줄(이번에 바뀐 줄)만 지적한다. 줄 번호는 L 뒤의 숫자를 그대로 쓴다.
-            - 확실하지 않으면 지적하지 않는다. 위반이 없으면 findings 를 빈 배열로 둔다.
+            - 그 줄의 코드가 규칙 본문에 적힌 행동을 "직접" 하고 있을 때만 지적한다. 메서드 선언·인터페이스 시그니처처럼 행동이 없는 줄은 지적하지 않는다.
+            - evidence 에는 위반한 코드를 그 줄에서 그대로 복사해 넣는다. 복사할 코드가 없으면 지적하지 않는다.
+            - 확실하지 않으면 지적하지 않는다. 대부분의 변경은 위반이 없다. 위반이 없으면 findings 를 빈 배열로 둔다.
             - message 와 suggestion 은 한국어로 짧게 쓴다.
             """;
 
@@ -59,8 +61,34 @@ public class LlmStandardsJudge implements StandardsJudge {
             return List.of();
         }
         return output.findings().stream()
-                .map(f -> new Finding(f.ruleId(), file.path(), f.line(), f.message(), f.suggestion()))
+                .map(f -> new Finding(f.ruleId(), file.path(), correctLine(file, f.line(), f.evidence()), f.message(), f.suggestion()))
                 .toList();
+    }
+
+    /**
+     * 작은 모델은 줄 번호를 한두 줄 틀리게 쓰는 일이 잦다.
+     * 인용한 코드(evidence)가 적힌 줄에 없고, 바뀐 줄 중 딱 한 곳에만 있으면 그 줄로 고친다.
+     */
+    static int correctLine(FileDiff file, int line, String evidence) {
+        if (evidence == null || evidence.isBlank()) {
+            return line;
+        }
+        String needle = normalize(evidence);
+        if (needle.length() < 4) {
+            return line;
+        }
+        List<Integer> hits = file.lines().stream()
+                .filter(l -> l.added() && normalize(l.content()).contains(needle))
+                .map(l -> l.lineNumber())
+                .toList();
+        if (hits.contains(line) || hits.size() != 1) {
+            return line;
+        }
+        return hits.getFirst();
+    }
+
+    private static String normalize(String s) {
+        return s.replaceAll("\\s+", " ").trim();
     }
 
     private static String abbreviate(String s) {
@@ -86,7 +114,7 @@ public class LlmStandardsJudge implements StandardsJudge {
 
     /** 모델이 채울 JSON 형태. 파일 경로는 모델이 틀릴 수 있어 받지 않고 코드에서 넣는다. */
     record Output(List<Item> findings) {
-        record Item(String ruleId, int line, String message, String suggestion) {
+        record Item(String ruleId, int line, String evidence, String message, String suggestion) {
         }
     }
 }

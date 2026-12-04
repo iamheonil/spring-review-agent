@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class ModelRouterTest {
 
     public static ReviewProperties props(String light, String heavy) {
-        return new ReviewProperties("rulesets", "spring-common", Map.of(), 6, 3, Duration.ofSeconds(5), 30, "ws",
+        return new ReviewProperties("rulesets", "spring-common", Map.of(), 6, 3, Duration.ofSeconds(5), 30, "ws", true,
                 new ReviewProperties.GitHub("", "", "", ""), new ReviewProperties.Tests("off", Duration.ofMinutes(1), 2, ""),
                 new ReviewProperties.Models(light, heavy, 40), new ReviewProperties.Slack(""));
     }

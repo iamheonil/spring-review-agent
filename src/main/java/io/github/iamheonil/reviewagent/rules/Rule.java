@@ -14,8 +14,18 @@ import io.github.iamheonil.reviewagent.diff.Layer;
  *
  * @param appliesTo 적용 계층 (controller, service, repository, mapper-xml, dto, config, component, test, other), java 또는 all
  * @param source    근거 문서 위치 (예: "개발표준 3.2절", 파일명)
+ * @param cue       위반이면 그 줄(앞뒤 한 줄 포함)에 반드시 보여야 하는 코드 패턴(정규식). 없으면 null.
+ *                  예: SELECT * 규칙이면 "(?i)select\s+\*". 단서가 없는 규칙은 LLM 이 한 번 더 확인한다.
  */
-public record Rule(String ruleset, String id, String title, Set<String> appliesTo, String body, String source) {
+public record Rule(String ruleset, String id, String title, Set<String> appliesTo, String body, String source, String cue) {
+
+    public Rule(String ruleset, String id, String title, Set<String> appliesTo, String body, String source) {
+        this(ruleset, id, title, appliesTo, body, source, null);
+    }
+
+    public boolean hasCue() {
+        return cue != null && !cue.isBlank();
+    }
 
     public boolean appliesTo(Layer layer) {
         return appliesTo.contains("all") || appliesTo.contains(layer.key())
@@ -35,7 +45,7 @@ public record Rule(String ruleset, String id, String title, Set<String> appliesT
     public String contentHash() {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest((embeddingText() + "\n" + source).getBytes(StandardCharsets.UTF_8));
+                    .digest((embeddingText() + "\n" + source + "\n" + cue).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);

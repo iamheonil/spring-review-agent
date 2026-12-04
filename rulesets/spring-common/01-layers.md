@@ -26,6 +26,7 @@ JPA 엔티티나 DB 테이블과 1:1 인 객체를 그대로 반환하면 내부
 ## SVC-001 트랜잭션은 서비스 계층에서 건다
 - 적용: service, controller, repository
 - 출처: spring-common 샘플 / 계층 구조
+- 단서: @Transactional
 
 `@Transactional` 은 서비스 클래스나 서비스 메서드에 둔다. 컨트롤러나 Mapper 에 두지 않는다.
 조회만 하는 메서드는 `@Transactional(readOnly = true)` 를 쓴다.
@@ -33,6 +34,7 @@ JPA 엔티티나 DB 테이블과 1:1 인 객체를 그대로 반환하면 내부
 ## DI-001 필드 주입 대신 생성자 주입을 쓴다
 - 적용: java
 - 출처: spring-common 샘플 / 계층 구조
+- 단서: @Autowired
 
 필드에 `@Autowired` 를 붙이지 않는다. `final` 필드와 생성자(또는 Lombok `@RequiredArgsConstructor`)로 주입한다.
 테스트에서 대역을 넣기 쉽고, 순환 참조를 시작할 때 발견할 수 있다.

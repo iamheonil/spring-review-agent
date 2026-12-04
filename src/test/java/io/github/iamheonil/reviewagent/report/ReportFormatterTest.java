@@ -50,7 +50,7 @@ class ReportFormatterTest {
                 .contains("expected 18000 but was 17000")
                 .contains("**원인 분석**: VIP 할인율이 15% 로 바뀜")
                 .contains("`a/PriceCalculator.java:12` 할인율 변경")
-                .contains("근거를 확인하지 못해 뺀 지적 1건")
+                .contains("근거 확인·재확인에서 뺀 지적 1건")
                 .contains("가벼운 모델 1개 / 고성능 모델 1개")
                 .contains("`abcdef1`");
     }

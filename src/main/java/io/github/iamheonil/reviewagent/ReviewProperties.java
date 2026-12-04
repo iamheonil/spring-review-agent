@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param pollInterval  큐를 확인하는 간격
  * @param maxFiles      PR 하나에서 점검할 최대 파일 수 (나머지는 리포트에 "건너뜀"으로 표시)
  * @param workspaceDir  영향도 분석·테스트 실행용으로 PR 코드를 받아 둘 폴더
+ * @param recheck       단서(정규식)가 없는 규칙의 지적을 LLM 으로 한 번 더 확인할지
  */
 @ConfigurationProperties(prefix = "review")
 public record ReviewProperties(
@@ -28,6 +29,7 @@ public record ReviewProperties(
         @DefaultValue("5s") Duration pollInterval,
         @DefaultValue("30") int maxFiles,
         @DefaultValue("review-workspaces") String workspaceDir,
+        @DefaultValue("true") boolean recheck,
         @DefaultValue GitHub github,
         @DefaultValue Tests tests,
         @DefaultValue Models models,

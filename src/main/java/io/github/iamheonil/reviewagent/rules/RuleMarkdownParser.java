@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
  * ## CTRL-001 컨트롤러에는 비즈니스 로직을 두지 않는다
  * - 적용: controller
  * - 출처: 개발표준 3.2절
+ * - 단서: (?i)select\s+\*      (선택: 위반이면 그 줄에 꼭 보이는 코드 패턴)
  *
  * 본문 (설명, 좋은 예/나쁜 예)
  * </pre>
@@ -26,7 +27,7 @@ import java.util.stream.Collectors;
 public final class RuleMarkdownParser {
 
     private static final Pattern HEADING = Pattern.compile("^##\\s+([A-Za-z][A-Za-z0-9_-]*)\\s+(.+?)\\s*$");
-    private static final Pattern META = Pattern.compile("^-\\s*(적용|applies|출처|source)\\s*:\\s*(.+?)\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern META = Pattern.compile("^-\\s*(적용|applies|출처|source|단서|cue)\\s*:\\s*(.+?)\\s*$", Pattern.CASE_INSENSITIVE);
 
     private RuleMarkdownParser() {
     }
@@ -37,6 +38,7 @@ public final class RuleMarkdownParser {
         String title = null;
         Set<String> applies = null;
         String source = null;
+        String cue = null;
         StringBuilder body = null;
         boolean inFence = false;
 
@@ -46,11 +48,12 @@ public final class RuleMarkdownParser {
             }
             Matcher heading = inFence ? null : HEADING.matcher(line);
             if (heading != null && heading.matches()) {
-                add(rules, ruleset, id, title, applies, body, source, fileName);
+                add(rules, ruleset, id, title, applies, body, source, cue, fileName);
                 id = heading.group(1).toUpperCase(Locale.ROOT);
                 title = heading.group(2);
                 applies = new LinkedHashSet<>();
                 source = null;
+                cue = null;
                 body = new StringBuilder();
                 continue;
             }
@@ -59,7 +62,7 @@ public final class RuleMarkdownParser {
             }
             if (!inFence && line.startsWith("# ")) {
                 // 다음 대분류가 시작되면 현재 규칙을 닫는다
-                add(rules, ruleset, id, title, applies, body, source, fileName);
+                add(rules, ruleset, id, title, applies, body, source, cue, fileName);
                 id = null;
                 continue;
             }
@@ -71,6 +74,9 @@ public final class RuleMarkdownParser {
                             .map(s -> s.trim().toLowerCase(Locale.ROOT))
                             .filter(s -> !s.isEmpty())
                             .collect(Collectors.toList()));
+                } else if (key.equals("단서") || key.equals("cue")) {
+                    cue = meta.group(2);
+                    Pattern.compile(cue);   // 잘못된 정규식이면 시작할 때 바로 알 수 있게
                 } else {
                     source = meta.group(2);
                 }
@@ -78,16 +84,17 @@ public final class RuleMarkdownParser {
             }
             body.append(line).append('\n');
         }
-        add(rules, ruleset, id, title, applies, body, source, fileName);
+        add(rules, ruleset, id, title, applies, body, source, cue, fileName);
         return rules;
     }
 
     private static void add(List<Rule> rules, String ruleset, String id, String title, Set<String> applies,
-                            StringBuilder body, String source, String fileName) {
+                            StringBuilder body, String source, String cue, String fileName) {
         if (id == null) {
             return;
         }
         Set<String> appliesTo = applies.isEmpty() ? Set.of("all") : Set.copyOf(applies);
-        rules.add(new Rule(ruleset, id, title, appliesTo, body.toString().strip(), source == null ? fileName : source));
+        rules.add(new Rule(ruleset, id, title, appliesTo, body.toString().strip(),
+                source == null ? fileName : source, cue));
     }
 }

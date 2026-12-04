@@ -4,7 +4,10 @@
     {
       "ruleId": "DI-001",
       "path": "src/main/java/com/example/shop/order/OrderEventPublisher.java",
-      "match": "@Autowired"
+      "match": [
+        "@Autowired",
+        "private OrderMapper orderMapper;"
+      ]
     }
   ]
 }

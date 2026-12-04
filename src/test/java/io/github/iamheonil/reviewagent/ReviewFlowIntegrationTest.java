@@ -19,6 +19,7 @@ import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.ReviewJobWorker;
 import io.github.iamheonil.reviewagent.review.ReviewPipeline;
 import io.github.iamheonil.reviewagent.support.FakeFailureAnalyzer;
+import io.github.iamheonil.reviewagent.support.FakeFindingChecker;
 import io.github.iamheonil.reviewagent.support.FakeJudge;
 import io.github.iamheonil.reviewagent.support.FakeTestRunner;
 import io.github.iamheonil.reviewagent.support.FakeScmClient;
@@ -102,6 +103,12 @@ class ReviewFlowIntegrationTest {
         FakeFailureAnalyzer fakeFailureAnalyzer() {
             return new FakeFailureAnalyzer();
         }
+
+        @Bean
+        @Primary
+        FakeFindingChecker fakeFindingChecker() {
+            return new FakeFindingChecker();
+        }
     }
 
     @Autowired MockMvc mvc;
@@ -113,6 +120,7 @@ class ReviewFlowIntegrationTest {
     @Autowired JdbcClient jdbc;
     @Autowired FakeTestRunner testRunner;
     @Autowired FakeFailureAnalyzer failureAnalyzer;
+    @Autowired FakeFindingChecker checker;
 
     ReviewJobWorker worker;
 
@@ -127,6 +135,8 @@ class ReviewFlowIntegrationTest {
         testRunner.plannedFailures.clear();
         testRunner.requested.clear();
         failureAnalyzer.calls.set(0);
+        checker.rejectRules.clear();
+        checker.asked.clear();
         worker = new ReviewJobWorker(jobs, pipeline, properties);
     }
 
@@ -172,11 +182,12 @@ class ReviewFlowIntegrationTest {
         String comment = scm.comments.getFirst();
         assertThat(comment)
                 .contains("OrderController.java:33` | CTRL-001")
-                .contains("근거를 확인하지 못해 뺀 지적 1건")   // 지어낸 규칙 FAKE-999
+                .contains("근거 확인·재확인에서 뺀 지적 1건")   // 지어낸 규칙 FAKE-999
                 .doesNotContain("FAKE-999")
                 .contains("`GET /orders/{id} → OrderController#get`")
                 .contains("관련 테스트 없음");   // 컨트롤러를 참조하는 테스트가 샘플 앱에 없음
         assertThat(testRunner.requested).isEmpty();
+        assertThat(checker.asked).as("단서 없는 CTRL-001 은 재확인을 거친다").containsExactly("CTRL-001@33");
         assertThat(jdbc.sql("SELECT status FROM review_job").query(String.class).single()).isEqualTo("DONE");
     }
 
@@ -234,6 +245,18 @@ class ReviewFlowIntegrationTest {
         assertThat(testRunner.requested).hasSize(2);
         assertThat(failureAnalyzer.calls.get()).isZero();
         assertThat(scm.comments.getFirst()).contains("불안정한 테스트일 수 있어요: `com.example.shop.order.PriceCalculatorTest`");
+    }
+
+    @Test
+    void 재확인에서_거절된_지적은_리포트에서_빠진다() {
+        checker.rejectRules.add("CTRL-001");
+        jobs.enqueue(new NewReviewJob("acme/shop", 13, "6666666"));
+
+        worker.poll();
+
+        assertThat(scm.comments.getFirst())
+                .contains("표준 위반 없음")
+                .contains("근거 확인·재확인에서 뺀 지적 2건");   // 지어낸 규칙 1 + 재확인 거절 1
     }
 
     @Test

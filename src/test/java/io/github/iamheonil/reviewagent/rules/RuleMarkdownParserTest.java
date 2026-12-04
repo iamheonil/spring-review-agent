@@ -24,6 +24,7 @@ class RuleMarkdownParserTest {
 
                 ## sql-001 SELECT * 금지
                 - applies: mapper-xml, repository
+                - 단서: (?i)select\\s+\\*
                 본문2
                 """;
         List<Rule> rules = RuleMarkdownParser.parse("team", "01.md", md);
@@ -43,6 +44,8 @@ class RuleMarkdownParserTest {
         assertThat(sql.id()).isEqualTo("SQL-001");
         assertThat(sql.source()).isEqualTo("01.md");
         assertThat(sql.appliesTo(Layer.MAPPER_XML)).isTrue();
+        assertThat(sql.cue()).isEqualTo("(?i)select\\s+\\*");
+        assertThat(ctrl.hasCue()).isFalse();
     }
 
     @Test

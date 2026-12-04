@@ -142,7 +142,9 @@ public class EvalRunner implements ApplicationRunner {
 
     CaseResult score(EvalCase c, long jobId, long ms, String error) {
         DiffResult diff = steps.load(jobId, "FETCH_DIFF", DiffResult.class).orElse(new DiffResult(List.of(), List.of()));
-        VerifiedFindings verified = steps.load(jobId, "VERIFY", VerifiedFindings.class).orElse(new VerifiedFindings(List.of(), List.of()));
+        VerifiedFindings verified = steps.load(jobId, "RECHECK", VerifiedFindings.class)
+                .or(() -> steps.load(jobId, "VERIFY", VerifiedFindings.class))
+                .orElse(new VerifiedFindings(List.of(), List.of()));
         JudgeResult judged = steps.load(jobId, "JUDGE", JudgeResult.class).orElse(new JudgeResult(List.of(), List.of(), Map.of()));
         TestsResult tests = steps.load(jobId, "TESTS", TestsResult.class).orElse(null);
         int retrievedRules = steps.load(jobId, "RETRIEVE_RULES", io.github.iamheonil.reviewagent.review.StepResults.RetrievedRules.class)
@@ -153,7 +155,9 @@ public class EvalRunner implements ApplicationRunner {
         List<String> missed = new ArrayList<>();
         int tp = 0;
         for (EvalCase.Expected e : c.findings()) {
-            Set<Integer> lines = linesMatching(diff, e.path(), e.match());
+            Set<Integer> lines = e.matches().stream()
+                    .flatMap(m -> linesMatching(diff, e.path(), m).stream())
+                    .collect(Collectors.toSet());
             Finding hit = unmatched.stream()
                     .filter(f -> f.ruleId().equals(e.ruleId()) && f.path().equals(e.path()) && lines.contains(f.line()))
                     .findFirst().orElse(null);
@@ -180,7 +184,7 @@ public class EvalRunner implements ApplicationRunner {
         }
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
         return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
-                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), verified.kept().size() + verified.dropped().size());
+                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size());
     }
 
     static Set<Integer> linesMatching(DiffResult diff, String path, String match) {
@@ -210,9 +214,9 @@ public class EvalRunner implements ApplicationRunner {
         md.append("| 잘못된 지적 | ").append(fp).append(" |\n");
         md.append("| 재현율 (맞힘 / 정답) | ").append(percent(tp, tp + fn)).append(" |\n");
         md.append("| 정밀도 (맞힘 / 남긴 지적) | ").append(percent(tp, tp + fp)).append(" |\n");
-        md.append("| 근거 검증으로 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
+        md.append("| 근거 확인·재확인에서 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
 
-        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 검증으로 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 확인·재확인에서 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (CaseResult r : results) {
             md.append("| ").append(r.evalCase().id()).append(" ").append(r.evalCase().title())
                     .append(" | ").append(r.tp())
@@ -250,7 +254,14 @@ public class EvalRunner implements ApplicationRunner {
                 JsonNode json = jsonMapper.readTree(Files.readString(dir.resolve("expected.json"), StandardCharsets.UTF_8));
                 List<EvalCase.Expected> expected = new ArrayList<>();
                 for (JsonNode f : json.path("findings")) {
-                    expected.add(new EvalCase.Expected(f.path("ruleId").asString(), f.path("path").asString(), f.path("match").asString()));
+                    List<String> matches = new ArrayList<>();
+                    JsonNode match = f.path("match");
+                    if (match.isArray()) {
+                        match.forEach(m -> matches.add(m.asString()));
+                    } else {
+                        matches.add(match.asString());
+                    }
+                    expected.add(new EvalCase.Expected(f.path("ruleId").asString(), f.path("path").asString(), matches));
                 }
                 cases.add(new EvalCase(dir.getFileName().toString(), dir, json.path("title").asString(), expected,
                         json.path("testsFail").asBoolean(false), json.path("suspect").isMissingNode() ? null : json.path("suspect").asString()));
