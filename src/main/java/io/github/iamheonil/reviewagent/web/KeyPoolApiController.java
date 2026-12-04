@@ -237,12 +237,7 @@ public class KeyPoolApiController {
     }
 
     private static String rootMessage(Throwable e) {
-        Throwable t = e;
-        while (t.getCause() != null && t.getCause() != t) {
-            t = t.getCause();
-        }
-        String m = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
-        return t == e ? m : e.getMessage() + " (" + m + ")";
+        return ErrorMessages.explain(e);
     }
 
     private static String abbreviate(String s) {
