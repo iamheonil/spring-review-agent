@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
-import { AiUpdate, AiView, api, ApiError, Provider, SettingsResponse } from '../api'
+import { AiUpdate, AiView, api, ApiError, Provider, SettingsResponse, SUGGEST } from '../api'
+import { KeyPoolCard } from './KeyPool'
 
 const PROVIDERS: { key: Provider; name: string; desc: string }[] = [
   { key: 'OLLAMA', name: '로컬 Ollama', desc: '코드가 밖으로 나가지 않음. 폐쇄망 OK, GPU 없으면 느림' },
@@ -7,14 +8,6 @@ const PROVIDERS: { key: Provider; name: string; desc: string }[] = [
   { key: 'OPENAI', name: 'OpenAI API', desc: 'OpenAI API 키 (Responses API)' },
   { key: 'GEMINI', name: 'Google AI Studio', desc: 'Gemini API 키 (aistudio.google.com 에서 발급)' },
 ]
-
-// 고르기 쉽게 띄우는 추천값. 직접 입력해도 된다
-const SUGGEST: Record<Provider, { model: string[]; light: string; heavy: string }> = {
-  OLLAMA: { model: ['qwen2.5-coder:7b', 'qwen2.5-coder:3b', 'qwen2.5-coder:14b'], light: 'qwen2.5-coder:3b', heavy: 'qwen2.5-coder:7b' },
-  ANTHROPIC: { model: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], light: 'claude-haiku-5-5', heavy: 'claude-opus-5-5' },
-  OPENAI: { model: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'], light: 'gpt-6-luna', heavy: 'gpt-6.2-astra' },
-  GEMINI: { model: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'], light: 'gemini-3.5-flash-lite', heavy: 'gemini-4-argon' },
-}
 
 const ENV_LABEL: Record<string, string> = {
   embeddingModel: '규칙 검색 임베딩',
@@ -207,6 +200,8 @@ export default function SettingsPage() {
           <button className="btn btn-primary" onClick={save} disabled={busy !== null}>{busy === 'save' ? '저장 중…' : '저장'}</button>
         </div>
       </div>
+
+      <KeyPoolCard />
 
       <div className="card">
         <h2>서버 환경 (환경 변수로만 바꿈)</h2>

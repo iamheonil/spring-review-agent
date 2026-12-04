@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, Dashboard, fmtDuration, fmtTime, percent } from '../api'
 import { StatusBadge } from './common'
+import { KeyStatusCard } from './KeyPool'
 
 export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null)
@@ -98,6 +99,8 @@ export default function DashboardPage() {
           ) : <div className="muted small">아직 없음. <Link to="/eval">측정 탭</Link>에서 돌릴 수 있습니다.</div>}
         </div>
       </div>
+
+      <KeyStatusCard />
 
       <div className="card">
         <div className="row" style={{ marginBottom: 8 }}>

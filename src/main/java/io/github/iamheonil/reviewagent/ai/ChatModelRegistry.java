@@ -1,5 +1,6 @@
 package io.github.iamheonil.reviewagent.ai;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 
@@ -18,34 +19,42 @@ import org.springframework.ai.ollama.management.ModelManagementOptions;
 import org.springframework.ai.ollama.management.PullModelStrategy;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatModel;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatOptions;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
  * 지금 설정에 맞는 채팅 모델을 만들어 준다. 설정이 바뀌면 다음 호출부터 새 모델을 쓴다 (재시작 필요 없음).
+ * 예비 키가 있으면 KeyPool 이 한도에 걸린 키를 건너뛰고 다음 키로 보낸다.
  */
 @Component
 public class ChatModelRegistry {
 
     private static final Duration TIMEOUT = Duration.ofMinutes(5);
+    /** SDK 자체 재시도는 한 번만. 한도에 걸리면 같은 키로 오래 기다리기보다 예비 키로 넘어가는 게 빠르다 */
+    private static final int MAX_RETRIES = 1;
 
     private final AiSettingsService settings;
-    private volatile Holder holder;
+    private final KeyPool pool;
+    private final ChatModel pooled;
 
-    public ChatModelRegistry(AiSettingsService settings) {
+    public ChatModelRegistry(AiSettingsService settings, AiKeyRepository keys, JdbcClient jdbc) {
         this.settings = settings;
+        this.pool = new KeyPool(settings, keys, jdbc, ChatModelRegistry::build, Clock.systemUTC());
+        this.pooled = pool.chatModel();
     }
 
-    private record Holder(String fingerprint, ChatModel model) {
-    }
-
+    /** 기본 설정 + 예비 키를 묶은 모델. 한도에 걸리면 다음 키로 넘어간다. */
     public ChatModel current() {
-        AiSettings s = settings.current();
-        Holder h = holder;
-        if (h == null || !h.fingerprint().equals(s.fingerprint())) {
-            h = new Holder(s.fingerprint(), build(s));
-            holder = h;
-        }
-        return h.model();
+        return pooled;
+    }
+
+    /** 기본 설정 하나로만 만든 모델 (예비 키 없이). */
+    public ChatModel primary() {
+        return pool.modelFor(pool.chain().getFirst());
+    }
+
+    public KeyPool pool() {
+        return pool;
     }
 
     /** system 프롬프트를 넣은 ChatClient. 판정·재확인·원인 분석이 호출마다 새로 만든다 (가볍다). */
@@ -59,7 +68,16 @@ public class ChatModelRegistry {
 
     /** 저장하기 전에 연결을 확인할 때. 짧은 질문 하나를 보낸다. */
     public String ping(AiSettings s) {
-        String answer = ChatClient.builder(build(s)).build()
+        return ping(build(s));
+    }
+
+    /** 예비 키 하나만 따로 확인할 때. */
+    public String ping(AiKey key) {
+        return ping(build(key.applyTo(settings.current())));
+    }
+
+    private static String ping(ChatModel model) {
+        String answer = ChatClient.builder(model).build()
                 .prompt().user("Reply with the single word OK.").call().content();
         return answer == null ? "" : answer.trim();
     }
@@ -84,7 +102,8 @@ public class ChatModelRegistry {
                 // 최신 Claude 모델은 temperature 를 받지 않는다 (보내면 400). 그래서 넣지 않는다
                 AnthropicChatOptions.Builder o = AnthropicChatOptions.builder()
                         .apiKey(s.anthropicApiKey())
-                        .timeout(TIMEOUT);
+                        .timeout(TIMEOUT)
+                        .maxRetries(MAX_RETRIES);
                 o.model(s.anthropicModel());
                 o.maxTokens(16000);
                 if (!AiSettings.blank(s.anthropicBaseUrl())) {
@@ -96,7 +115,8 @@ public class ChatModelRegistry {
                 requireKey(s.openaiApiKey(), "OpenAI");
                 OpenAiResponsesChatOptions.Builder o = OpenAiResponsesChatOptions.builder()
                         .apiKey(s.openaiApiKey())
-                        .timeout(TIMEOUT);
+                        .timeout(TIMEOUT)
+                        .maxRetries(MAX_RETRIES);
                 o.model(s.openaiModel());
                 if (!AiSettings.blank(s.openaiBaseUrl())) {
                     o.baseUrl(s.openaiBaseUrl());

@@ -227,6 +227,69 @@ export interface AiUpdate {
   heavyModel: string
 }
 
+export type KeyStatus = 'READY' | 'COOLDOWN' | 'NO_KEY' | 'DISABLED'
+
+export interface KeyUsage {
+  todayCalls: number
+  todayFailures: number
+  todayRateLimited: number
+  todayInputTokens: number
+  todayOutputTokens: number
+  totalCalls: number
+  totalInputTokens: number
+  totalOutputTokens: number
+  lastUsedAt: string | null
+}
+
+export interface PoolKey {
+  ref: string
+  id: number | null
+  label: string
+  provider: Provider
+  model: string
+  /** 키에 정해 둔 모델. 비어 있으면 기본 설정 모델을 이어받는다 */
+  customModel: string
+  baseUrl: string
+  keySet: boolean
+  keyMasked: string
+  priority: number | null
+  enabled: boolean
+  primary: boolean
+  order: number
+  status: KeyStatus
+  cooldownSeconds: number
+  lastError: string | null
+  lastKind: string | null
+  lastErrorAt: string | null
+  usage: KeyUsage
+}
+
+export type PoolStrategy = 'PRIORITY' | 'ROUND_ROBIN'
+
+export interface KeyPoolResponse {
+  strategy: PoolStrategy
+  envOverrides: boolean
+  keys: PoolKey[]
+}
+
+export interface KeyUpdate {
+  label: string
+  provider: Provider
+  apiKey: string | null
+  baseUrl: string
+  model: string
+  priority: number | null
+  enabled: boolean
+}
+
+// 고르기 쉽게 띄우는 추천값. 직접 입력해도 된다
+export const SUGGEST: Record<Provider, { model: string[]; light: string; heavy: string }> = {
+  OLLAMA: { model: ['qwen2.5-coder:7b', 'qwen2.5-coder:3b', 'qwen2.5-coder:14b'], light: 'qwen2.5-coder:3b', heavy: 'qwen2.5-coder:7b' },
+  ANTHROPIC: { model: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], light: 'claude-haiku-5-5', heavy: 'claude-opus-5-5' },
+  OPENAI: { model: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'], light: 'gpt-6-luna', heavy: 'gpt-6.2-astra' },
+  GEMINI: { model: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.5-flash-lite'], light: 'gemini-3.5-flash-lite', heavy: 'gemini-4-argon' },
+}
+
 // ---- 표시용 ----
 
 export function fmtTime(v: string | number | null | undefined): string {
@@ -263,4 +326,33 @@ export const PROVIDER_LABEL: Record<string, string> = {
   ANTHROPIC: 'Claude',
   OPENAI: 'OpenAI',
   GEMINI: 'Gemini',
+}
+
+export const KEY_STATUS: Record<KeyStatus, { label: string; cls: string }> = {
+  READY: { label: '사용 가능', cls: 'ok' },
+  COOLDOWN: { label: '쉬는 중', cls: 'warn' },
+  NO_KEY: { label: '키 없음', cls: 'bad' },
+  DISABLED: { label: '꺼 둠', cls: 'plain' },
+}
+
+export const KIND_LABEL: Record<string, string> = {
+  RATE_LIMIT: '분당 한도',
+  QUOTA: '크레딧·하루 한도 소진',
+  AUTH: '인증 실패',
+  UNAVAILABLE: '서버 장애·연결 실패',
+  FATAL: '요청 오류',
+}
+
+export function fmtTokens(n: number | null | undefined): string {
+  if (!n) return '0'
+  if (n < 1000) return String(n)
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}K`
+  return `${(n / 1_000_000).toFixed(1)}M`
+}
+
+export function fmtWait(sec: number): string {
+  if (sec <= 0) return ''
+  if (sec < 60) return `${sec}초`
+  if (sec < 3600) return `${Math.ceil(sec / 60)}분`
+  return `${Math.floor(sec / 3600)}시간 ${Math.round((sec % 3600) / 60)}분`
 }

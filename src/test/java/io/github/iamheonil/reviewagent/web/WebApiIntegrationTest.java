@@ -91,7 +91,10 @@ class WebApiIntegrationTest {
     void setUp() throws Exception {
         jdbc.sql("DELETE FROM review_job").update();
         jdbc.sql("DELETE FROM app_setting").update();
+        jdbc.sql("DELETE FROM ai_key_usage").update();
+        jdbc.sql("DELETE FROM ai_key").update();
         aiSettings.reload();
+        registry.pool().reload();
         scm.comments.clear();
         scm.diff = Files.readString(Path.of("samples/cases/01-controller-calls-mapper/change.diff"), StandardCharsets.UTF_8);
         scm.sourceDir = Path.of("samples/demo-app");
@@ -154,7 +157,7 @@ class WebApiIntegrationTest {
 
         // 다음 판정부터 바뀐 제공자로 모델을 만든다 (재시작 없이)
         assertThat(registry.settings().provider()).isEqualTo(AiProvider.ANTHROPIC);
-        assertThat(registry.current()).isInstanceOf(org.springframework.ai.anthropic.AnthropicChatModel.class);
+        assertThat(registry.primary()).isInstanceOf(org.springframework.ai.anthropic.AnthropicChatModel.class);
     }
 
     @Test
@@ -187,6 +190,60 @@ class WebApiIntegrationTest {
         mvc.perform(post("/api/reviews/" + id + "/rerun").with(user("admin")).with(csrf())).andExpect(status().isOk());
         assertThat(jdbc.sql("SELECT status FROM review_job WHERE id = :id").param("id", id).query(String.class).single()).isEqualTo("QUEUED");
         assertThat(jdbc.sql("SELECT count(*) FROM review_step WHERE job_id = :id").param("id", id).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void 예비_키는_암호화해서_저장하고_가린_값과_상태와_사용량을_보여준다() throws Exception {
+        String created = mvc.perform(post("/api/settings/keys").with(user("admin")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"label":"개인 Gemini","provider":"GEMINI","apiKey":"AIzaSy-SPARESECRET-4321","baseUrl":"","model":"","priority":null,"enabled":true}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(created.replaceAll(".*\"id\":(\\d+).*", "$1"));
+
+        String stored = jdbc.sql("SELECT api_key FROM ai_key WHERE id = :id").param("id", id).query(String.class).single();
+        assertThat(stored).startsWith("v1:").doesNotContain("SPARESECRET");
+
+        jdbc.sql("INSERT INTO ai_key_usage (ref, day, calls, rate_limited, failures, input_tokens, output_tokens) VALUES (:r, CURRENT_DATE, 5, 1, 1, 1200, 300)")
+                .param("r", "key:" + id).update();
+
+        String json = mvc.perform(get("/api/settings/keys").with(user("admin")))
+                .andExpect(jsonPath("$.strategy").value("PRIORITY"))
+                .andExpect(jsonPath("$.keys[0].primary").value(true))
+                .andExpect(jsonPath("$.keys[0].provider").value("OLLAMA"))
+                .andExpect(jsonPath("$.keys[1].label").value("개인 Gemini"))
+                .andExpect(jsonPath("$.keys[1].keyMasked").value("AIza…4321"))
+                .andExpect(jsonPath("$.keys[1].model").value("gemini-3.8-flash"))
+                .andExpect(jsonPath("$.keys[1].status").value("READY"))
+                .andExpect(jsonPath("$.keys[1].usage.todayCalls").value(5))
+                .andExpect(jsonPath("$.keys[1].usage.todayRateLimited").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json).doesNotContain("SPARESECRET");
+        assertThat(registry.pool().chain()).hasSize(2);
+
+        // 키를 null 로 보내면 그대로 두고, 끄면 줄에서 빠진다
+        mvc.perform(put("/api/settings/keys/" + id).with(user("admin")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"개인 Gemini\",\"provider\":\"GEMINI\",\"apiKey\":null,\"baseUrl\":\"\",\"model\":\"gemini-4-argon\",\"priority\":5,\"enabled\":false}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.sql("SELECT api_key FROM ai_key WHERE id = :id").param("id", id).query(String.class).single()).isEqualTo(stored);
+        assertThat(registry.pool().chain()).hasSize(1);
+        mvc.perform(get("/api/settings/keys").with(user("admin")))
+                .andExpect(jsonPath("$.keys[1].status").value("DISABLED"))
+                .andExpect(jsonPath("$.keys[1].customModel").value("gemini-4-argon"));
+
+        mvc.perform(put("/api/settings/keys/strategy").with(user("admin")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"strategy\":\"ROUND_ROBIN\"}"))
+                .andExpect(jsonPath("$.strategy").value("ROUND_ROBIN"));
+
+        mvc.perform(post("/api/settings/keys").with(user("admin")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"키 없음\",\"provider\":\"OPENAI\",\"apiKey\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/settings/keys/" + id)
+                        .with(user("admin")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.sql("SELECT count(*) FROM ai_key_usage").query(Long.class).single()).isZero();
     }
 
     @Test

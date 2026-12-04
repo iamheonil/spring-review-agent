@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 import io.github.iamheonil.reviewagent.ReviewProperties;
 import io.github.iamheonil.reviewagent.ai.AiSettings;
 import io.github.iamheonil.reviewagent.ai.AiSettingsService;
+import io.github.iamheonil.reviewagent.ai.KeyPool;
 import io.github.iamheonil.reviewagent.job.NewReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
@@ -152,6 +153,18 @@ public class EvalService {
     }
 
     private Path doEvaluate(long runId) {
+        KeyPool.startTracking();
+        try {
+            return doEvaluateTracked(runId);
+        } finally {
+            KeyPool.stopTracking();   // 실패로 끝났을 때 스레드에 남기지 않는다
+        }
+    }
+
+    /** 예비 키로 넘어간 호출이 있으면 리포트에 남긴다 (모델 칸만 보면 오해하니까). */
+    private volatile String answeredBy = "";
+
+    private Path doEvaluateTracked(long runId) {
         String ruleset = properties.defaultRuleset();
         int indexed = indexer.indexedCount(ruleset);
         if (indexed == 0) {
@@ -186,6 +199,7 @@ public class EvalService {
             results.add(r);
             jdbc.sql("UPDATE eval_run SET done_cases = :n WHERE id = :id").param("n", results.size()).param("id", runId).update();
         }
+        answeredBy = KeyPool.stopTracking();
         lastReport = write(results);
         saveRun(runId, results, lastReport);
         return lastReport;
@@ -293,8 +307,13 @@ public class EvalService {
         }
     }
 
+    private static String abbreviate200(String s) {
+        return s.length() > 200 ? s.substring(0, 199) + "…" : s;
+    }
+
     private String modelDescription() {
-        return aiSettings.current().describe();
+        String base = aiSettings.current().describe();
+        return answeredBy.isEmpty() ? base : base + " · 예비 키로 넘어감, 실제로 답한 키: " + answeredBy;
     }
 
     private void saveRun(long runId, List<CaseResult> results, Path report) {
@@ -315,10 +334,11 @@ public class EvalService {
         }).toList();
         try {
             jdbc.sql("""
-                            UPDATE eval_run SET status = 'DONE', tp = :tp, fn = :fn, fp = :fp, duration_ms = :ms,
+                            UPDATE eval_run SET status = 'DONE', ai_model = :model, tp = :tp, fn = :fn, fp = :fp, duration_ms = :ms,
                                    report_md = :md, cases = CAST(:cases AS jsonb), finished_at = now()
                              WHERE id = :id
                             """)
+                    .param("model", abbreviate200(modelDescription()))
                     .param("tp", results.stream().mapToInt(CaseResult::tp).sum())
                     .param("fn", results.stream().mapToInt(CaseResult::fn).sum())
                     .param("fp", results.stream().mapToInt(CaseResult::fp).sum())

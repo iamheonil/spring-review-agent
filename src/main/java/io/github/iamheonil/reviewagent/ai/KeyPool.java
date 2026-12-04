@@ -1,0 +1,289 @@
+package io.github.iamheonil.reviewagent.ai;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * 기본 설정의 키 + 예비 키들을 한 줄로 세워 쓴다.
+ * 한 키가 한도(429)·크레딧 소진·인증 실패·장애로 막히면 그 키를 잠시 쉬게 하고 다음 키로 바로 다시 보낸다.
+ * 순서는 "기본 설정 → 예비 키 우선순위" (PRIORITY) 또는 돌아가며 나눠 쓰기 (ROUND_ROBIN).
+ *
+ * <p>본인이 가진 키(개인 키, 회사 키, 다른 회사 AI 키)를 묶는 용도다.
+ * 같은 회사의 무료 계정을 여러 개 만들어 한도를 피하는 건 대부분 약관 위반이라 그런 용도로 만들지 않았다.
+ */
+public class KeyPool {
+
+    private static final Logger log = LoggerFactory.getLogger(KeyPool.class);
+    static final String STRATEGY_KEY = "pool.strategy";
+
+    public enum Strategy { PRIORITY, ROUND_ROBIN }
+
+    /** 줄에 선 키 하나. primary 는 설정 화면 위쪽 카드(기본 설정). */
+    public record Entry(String ref, String label, AiSettings settings, boolean primary, boolean inheritsRouting,
+                        AiKey key) {
+
+        public AiProvider provider() {
+            return settings.provider();
+        }
+
+        public String model() {
+            return settings.activeModel();
+        }
+    }
+
+    /** 메모리에만 두는 상태. 재시작하면 쉬던 키도 다시 써 본다 (그래도 문제없다). */
+    public record State(Instant cooldownUntil, String lastError, String lastKind, Instant lastErrorAt) {
+    }
+
+    /** 측정처럼 "실제로 어느 키가 답했나"를 남겨야 할 때 이 스레드의 성공 호출을 센다 */
+    private static final ThreadLocal<Map<String, Integer>> TRACK = new ThreadLocal<>();
+
+    private final AiSettingsService settings;
+    private final AiKeyRepository keys;
+    private final JdbcClient jdbc;
+    private final Function<AiSettings, ChatModel> factory;
+    private final Clock clock;
+    private final Map<String, State> states = new ConcurrentHashMap<>();
+    /** ref → (설정 지문, 모델). 키·설정이 바뀌면 다음 호출에서 새로 만든다 */
+    private final Map<String, Built> built = new ConcurrentHashMap<>();
+
+    private record Built(String fingerprint, ChatModel model) {
+    }
+
+    private final AtomicInteger cursor = new AtomicInteger();
+    private volatile List<AiKey> cachedKeys;
+    private volatile Strategy cachedStrategy;
+
+    public KeyPool(AiSettingsService settings, AiKeyRepository keys, JdbcClient jdbc,
+                   Function<AiSettings, ChatModel> factory, Clock clock) {
+        this.settings = settings;
+        this.keys = keys;
+        this.jdbc = jdbc;
+        this.factory = factory;
+        this.clock = clock;
+    }
+
+    /** 키를 추가·수정·삭제했을 때. */
+    public void reload() {
+        cachedKeys = null;
+        cachedStrategy = null;
+    }
+
+    public List<AiKey> keys() {
+        List<AiKey> k = cachedKeys;
+        if (k == null) {
+            k = keys.findAll();
+            cachedKeys = k;
+        }
+        return k;
+    }
+
+    public Strategy strategy() {
+        Strategy s = cachedStrategy;
+        if (s == null) {
+            s = jdbc.sql("SELECT value FROM app_setting WHERE key = :k").param("k", STRATEGY_KEY)
+                    .query(String.class).optional()
+                    .map(v -> "ROUND_ROBIN".equalsIgnoreCase(v) ? Strategy.ROUND_ROBIN : Strategy.PRIORITY)
+                    .orElse(Strategy.PRIORITY);
+            cachedStrategy = s;
+        }
+        return s;
+    }
+
+    public void saveStrategy(Strategy s) {
+        jdbc.sql("""
+                        INSERT INTO app_setting (key, value, secret, updated_at) VALUES (:k, :v, false, now())
+                        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+                        """)
+                .param("k", STRATEGY_KEY).param("v", s.name()).update();
+        cachedStrategy = s;
+    }
+
+    /**
+     * 지금 줄 선 순서. 측정 프로필(prefer-env)은 결과를 다시 내기 쉽게 기본 설정 하나만 쓴다.
+     */
+    public List<Entry> chain() {
+        AiSettings s = settings.current();
+        List<Entry> out = new ArrayList<>();
+        out.add(new Entry("primary:" + s.provider().name(), PRIMARY_LABEL, s, true, true, null));
+        if (settings.preferEnv()) {
+            return out;
+        }
+        for (AiKey k : keys()) {
+            if (!k.enabled()) {
+                continue;
+            }
+            boolean inherits = k.provider() == s.provider() && AiSettings.blank(k.model());
+            out.add(new Entry(k.ref(), k.label(), k.applyTo(s), false, inherits, k));
+        }
+        return out;
+    }
+
+    public Map<String, State> states() {
+        return Map.copyOf(states);
+    }
+
+    public boolean coolingDown(String ref) {
+        State st = states.get(ref);
+        return st != null && st.cooldownUntil() != null && st.cooldownUntil().isAfter(clock.instant());
+    }
+
+    /** 쉬는 중인 키를 바로 다시 쓰게 한다 (화면의 "다시 쓰기" 버튼). */
+    public void clearCooldown(String ref) {
+        states.computeIfPresent(ref, (r, st) -> new State(null, st.lastError(), st.lastKind(), st.lastErrorAt()));
+    }
+
+    ChatModel modelFor(Entry e) {
+        String fp = e.settings().fingerprint();
+        Built b = built.get(e.ref());
+        if (b == null || !b.fingerprint().equals(fp)) {
+            b = new Built(fp, factory.apply(e.settings()));
+            built.put(e.ref(), b);
+        }
+        return b.model();
+    }
+
+    /** 이 줄로 호출하는 ChatModel. ChatClient 에 그대로 넣는다. */
+    public ChatModel chatModel() {
+        return new PooledChatModel(this);
+    }
+
+    ChatResponse call(Prompt prompt) {
+        List<Entry> order = ordered(chain());
+        String override = prompt.getOptions() == null ? null : prompt.getOptions().getModel();
+        List<String> tried = new ArrayList<>();
+        RuntimeException last = null;
+        for (Entry e : order) {
+            ChatModel model;
+            try {
+                model = modelFor(e);
+            } catch (RuntimeException missing) {
+                // 키가 비어 있는 기본 설정 등. 기록하지 않고 다음으로
+                last = missing;
+                tried.add(e.label() + ": " + missing.getMessage());
+                continue;
+            }
+            try {
+                ChatResponse res = model.call(adapt(prompt, model, e, override));
+                Usage u = res.getMetadata() == null ? null : res.getMetadata().getUsage();
+                record(e, true, false, u == null ? 0 : nz(u.getPromptTokens()), u == null ? 0 : nz(u.getCompletionTokens()));
+                Map<String, Integer> track = TRACK.get();
+                if (track != null) {
+                    track.merge(e.primary() ? PRIMARY_LABEL : e.label() + " (" + e.model() + ")", 1, Integer::sum);
+                }
+                return res;
+            } catch (RuntimeException err) {
+                FailoverPolicy.Verdict v = FailoverPolicy.classify(err);
+                boolean limited = v.kind() == FailoverPolicy.Kind.RATE_LIMIT || v.kind() == FailoverPolicy.Kind.QUOTA;
+                record(e, false, limited, 0, 0);
+                Instant until = v.kind().failover() ? clock.instant().plus(v.cooldown()) : null;
+                states.put(e.ref(), new State(until, v.reason(), v.kind().name(), clock.instant()));
+                if (!v.kind().failover()) {
+                    throw err;
+                }
+                log.warn("키 '{}' ({}) {}: {} → {}초 쉬고 다음 키로", e.label(), e.provider(), v.kind(), v.reason(),
+                        v.cooldown().toSeconds());
+                last = err;
+                tried.add(e.label() + ": " + v.kind() + " " + v.reason());
+            }
+        }
+        if (last == null) {
+            throw new IllegalStateException("쓸 수 있는 AI 키가 없습니다. 설정 화면에서 키를 넣어 주세요");
+        }
+        if (tried.size() == 1) {
+            throw last;
+        }
+        throw new IllegalStateException("모든 키가 실패했습니다: " + String.join(" / ", tried), last);
+    }
+
+    /** 쉬는 키는 뒤로 보낸다. 모두 쉬는 중이면 가장 빨리 풀리는 키부터 그래도 시도한다. */
+    private List<Entry> ordered(List<Entry> chain) {
+        List<Entry> base = new ArrayList<>(chain);
+        if (strategy() == Strategy.ROUND_ROBIN && base.size() > 1) {
+            int shift = Math.floorMod(cursor.getAndIncrement(), base.size());
+            List<Entry> rotated = new ArrayList<>(base.subList(shift, base.size()));
+            rotated.addAll(base.subList(0, shift));
+            base = rotated;
+        }
+        List<Entry> ready = new ArrayList<>();
+        List<Entry> resting = new ArrayList<>();
+        for (Entry e : base) {
+            (coolingDown(e.ref()) ? resting : ready).add(e);
+        }
+        resting.sort(Comparator.comparing(e -> states.get(e.ref()).cooldownUntil()));
+        ready.addAll(resting);
+        return ready;
+    }
+
+    /**
+     * 기본 설정·같은 회사의 모델 미지정 키는 호출마다 고른 모델(가벼운/고성능)을 그대로 쓰고,
+     * 다른 회사 키나 모델을 정해 둔 키는 그 키의 모델로 보낸다 (claude 모델 이름을 Gemini 에 보내면 안 되니까).
+     */
+    private static Prompt adapt(Prompt prompt, ChatModel model, Entry e, String override) {
+        ChatOptions defaults = model.getOptions();
+        ChatOptions options;
+        if (e.inheritsRouting() && override != null && !override.isBlank()) {
+            options = defaults.mutate().model(override).build();
+        } else {
+            options = defaults.mutate().build();
+        }
+        return new Prompt(prompt.getInstructions(), options);
+    }
+
+    private void record(Entry e, boolean ok, boolean limited, long in, long out) {
+        try {
+            keys.record(e.ref(), ok, limited, in, out);
+        } catch (RuntimeException ex) {
+            log.debug("사용량 기록 실패 {}: {}", e.ref(), ex.toString());
+        }
+    }
+
+    static final String PRIMARY_LABEL = "기본 설정";
+
+    /** 이 스레드에서 성공한 호출을 키별로 세기 시작한다. */
+    public static void startTracking() {
+        TRACK.set(new java.util.LinkedHashMap<>());
+    }
+
+    /** 센 것을 돌려주고 멈춘다. 예비 키로 넘어간 적이 없으면 빈 문자열, 있으면 "기본 설정 3회, 로컬 Ollama (qwen2.5-coder:7b) 18회". */
+    public static String stopTracking() {
+        Map<String, Integer> m = TRACK.get();
+        TRACK.remove();
+        if (m == null || m.isEmpty() || m.size() == 1 && m.containsKey(PRIMARY_LABEL)) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        m.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : ", ").append(k).append(' ').append(v).append("회"));
+        return sb.toString();
+    }
+
+    private static long nz(Integer v) {
+        return v == null ? 0 : v;
+    }
+
+    public Duration remaining(String ref) {
+        State st = states.get(ref);
+        if (st == null || st.cooldownUntil() == null) {
+            return Duration.ZERO;
+        }
+        Duration d = Duration.between(clock.instant(), st.cooldownUntil());
+        return d.isNegative() ? Duration.ZERO : d;
+    }
+}
