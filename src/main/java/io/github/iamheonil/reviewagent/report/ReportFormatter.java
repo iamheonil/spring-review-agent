@@ -2,66 +2,171 @@ package io.github.iamheonil.reviewagent.report;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import io.github.iamheonil.reviewagent.review.FailureAnalysis;
 import io.github.iamheonil.reviewagent.review.Finding;
 import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
+import io.github.iamheonil.reviewagent.review.StepResults.ImpactStep;
 import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
+import io.github.iamheonil.reviewagent.review.StepResults.TestStatus;
+import io.github.iamheonil.reviewagent.review.StepResults.TestsResult;
 import io.github.iamheonil.reviewagent.review.StepResults.VerifiedFindings;
 import io.github.iamheonil.reviewagent.rules.Rule;
+import io.github.iamheonil.reviewagent.testing.TestRunResult;
 
-/** PR 코멘트(Markdown)를 만든다. */
+/** PR 코멘트(Markdown)와 Slack 요약을 만든다. */
 public final class ReportFormatter {
 
     public static final String MARKER = "<!-- spring-review-agent -->";
+    static final int MAX_PATHS = 10;
+    static final int MAX_FAILURES = 10;
+
+    /** failure 는 테스트가 실패했을 때만 있다. */
+    public record Report(String ruleset, String headSha, DiffResult diff, ImpactStep impact, JudgeResult judged,
+                         VerifiedFindings verified, TestsResult tests, FailureAnalysis failure) {
+    }
 
     private ReportFormatter() {
     }
 
-    public static String format(String ruleset, String headSha, DiffResult diff, JudgeResult judged,
-                                VerifiedFindings verified, BiFunction<String, String, Optional<Rule>> ruleLookup) {
+    public static String format(Report r, BiFunction<String, String, Optional<Rule>> ruleLookup) {
         StringBuilder md = new StringBuilder(MARKER).append('\n');
-        List<Finding> kept = verified.kept().stream()
+        md.append("## 리뷰 에이전트 점검 결과\n\n");
+        md.append(headline(r.verified(), r.tests())).append("\n\n");
+        standards(md, r, ruleLookup);
+        impact(md, r.impact());
+        tests(md, r.tests(), r.failure());
+        footer(md, r);
+        return md.toString();
+    }
+
+    private static String headline(VerifiedFindings verified, TestsResult tests) {
+        String standards = verified.kept().isEmpty() ? "표준 위반 없음" : "표준 위반 **" + verified.kept().size() + "건**";
+        String test = switch (tests.status()) {
+            case PASSED -> "관련 테스트 통과";
+            case FAILED -> "관련 테스트 **실패**";
+            case FLAKY -> "관련 테스트 통과 (불안정 테스트 있음)";
+            case NO_TESTS -> "관련 테스트 없음";
+            case ERROR -> "테스트 실행 오류";
+            case SKIPPED -> "테스트 실행 안 함";
+        };
+        return standards + " · " + test;
+    }
+
+    private static void standards(StringBuilder md, Report r, BiFunction<String, String, Optional<Rule>> ruleLookup) {
+        List<Finding> kept = r.verified().kept().stream()
                 .sorted(Comparator.comparing(Finding::path).thenComparingInt(Finding::line))
                 .toList();
-
-        md.append("## 표준 점검 결과\n\n");
+        md.append("### 표준 점검 (`").append(r.ruleset()).append("`)\n\n");
         if (kept.isEmpty()) {
-            md.append("규칙 세트 `").append(ruleset).append("` 기준으로 바뀐 코드에서 위반을 찾지 못했어요.\n\n");
-        } else {
-            md.append("규칙 세트 `").append(ruleset).append("` 기준 **").append(kept.size()).append("건**을 찾았어요.\n\n");
-            md.append("| 위치 | 규칙 | 내용 |\n|---|---|---|\n");
-            for (Finding f : kept) {
-                String title = ruleLookup.apply(ruleset, f.ruleId()).map(Rule::title).orElse("");
-                md.append("| `").append(f.path()).append(":").append(f.line()).append("` | ")
-                        .append(f.ruleId()).append(" ").append(escape(title)).append(" | ")
-                        .append(escape(f.message())).append(" |\n");
-            }
-            md.append("\n<details><summary>고치는 방법과 근거</summary>\n\n");
-            for (Finding f : kept) {
-                Optional<Rule> rule = ruleLookup.apply(ruleset, f.ruleId());
-                md.append("- `").append(f.path()).append(":").append(f.line()).append("` ")
-                        .append(f.ruleId()).append(": ").append(oneLine(f.suggestion()));
-                rule.ifPresent(r -> md.append(" (근거: ").append(r.source()).append(")"));
-                md.append('\n');
+            md.append("바뀐 코드에서 위반을 찾지 못했어요.\n\n");
+            return;
+        }
+        md.append("| 위치 | 규칙 | 내용 |\n|---|---|---|\n");
+        for (Finding f : kept) {
+            String title = ruleLookup.apply(r.ruleset(), f.ruleId()).map(Rule::title).orElse("");
+            md.append("| `").append(f.path()).append(":").append(f.line()).append("` | ")
+                    .append(f.ruleId()).append(" ").append(escape(title)).append(" | ")
+                    .append(escape(f.message())).append(" |\n");
+        }
+        md.append("\n<details><summary>고치는 방법과 근거</summary>\n\n");
+        for (Finding f : kept) {
+            md.append("- `").append(f.path()).append(":").append(f.line()).append("` ")
+                    .append(f.ruleId()).append(": ").append(oneLine(f.suggestion()));
+            ruleLookup.apply(r.ruleset(), f.ruleId()).ifPresent(rule -> md.append(" (근거: ").append(rule.source()).append(")"));
+            md.append('\n');
+        }
+        md.append("\n</details>\n\n");
+    }
+
+    private static void impact(StringBuilder md, ImpactStep impact) {
+        md.append("### 영향 범위\n\n");
+        if (impact.error() != null) {
+            md.append("코드를 받지 못해 분석하지 못했어요. (").append(oneLine(impact.error())).append(")\n\n");
+            return;
+        }
+        var result = impact.result();
+        if (result.changedMethods().isEmpty()) {
+            md.append("바뀐 메서드가 없어요. (필드·import 등만 바뀜)\n\n");
+            return;
+        }
+        md.append("바뀐 메서드 ").append(result.changedMethods().size()).append("개 → 호출 경로 ")
+                .append(result.paths().size()).append("개\n\n");
+        if (!result.paths().isEmpty()) {
+            md.append("<details><summary>호출 경로 (진입점 → 바뀐 메서드)</summary>\n\n");
+            result.paths().stream().limit(MAX_PATHS).forEach(p -> md.append("- `").append(p).append("`\n"));
+            if (result.paths().size() > MAX_PATHS) {
+                md.append("- 외 ").append(result.paths().size() - MAX_PATHS).append("개\n");
             }
             md.append("\n</details>\n\n");
         }
+    }
 
-        md.append("<sub>점검 파일 ").append(diff.files().size()).append("개");
-        if (!diff.skippedFiles().isEmpty()) {
-            md.append(" · 건너뜀 ").append(diff.skippedFiles().size()).append("개");
+    private static void tests(StringBuilder md, TestsResult tests, FailureAnalysis failure) {
+        md.append("### 관련 테스트\n\n");
+        switch (tests.status()) {
+            case SKIPPED, NO_TESTS, ERROR -> {
+                md.append(oneLine(tests.note())).append("\n\n");
+                return;
+            }
+            default -> {
+            }
         }
-        if (!judged.failedFiles().isEmpty()) {
-            md.append(" · 판정 실패 ").append(judged.failedFiles().size()).append("개");
+        TestRunResult first = tests.runs().getFirst();
+        md.append("테스트 클래스 ").append(tests.testClasses().size()).append("개 실행 (")
+                .append(first.durationMs() / 1000).append("초)");
+        if (tests.runs().size() > 1) {
+            md.append(", 실패한 테스트 다시 실행 ").append(tests.runs().size() - 1).append("회");
         }
-        if (!verified.dropped().isEmpty()) {
-            md.append(" · 근거를 확인하지 못해 뺀 지적 ").append(verified.dropped().size()).append("건");
+        md.append("\n\n");
+        if (tests.status() == TestStatus.FLAKY) {
+            md.append("처음엔 실패했지만 다시 돌렸더니 통과했어요. 불안정한 테스트일 수 있어요: `")
+                    .append(String.join("`, `", tests.flaky())).append("`\n\n");
         }
-        md.append(" · 커밋 `").append(headSha, 0, Math.min(7, headSha.length())).append("`");
-        md.append(" · 최종 판단은 리뷰어가 해 주세요</sub>\n");
-        return md.toString();
+        if (tests.status() == TestStatus.FAILED) {
+            md.append("**실패**\n\n");
+            tests.lastRun().failures().stream().limit(MAX_FAILURES).forEach(f -> md.append("- `").append(oneLine(f)).append("`\n"));
+            md.append('\n');
+            if (failure != null) {
+                md.append("**원인 분석**: ").append(oneLine(failure.summary())).append("\n\n");
+                failure.suspects().forEach(s -> md.append("- `").append(s.path()).append(":").append(s.line()).append("` ")
+                        .append(oneLine(s.reason())).append('\n'));
+                if (!failure.suspects().isEmpty()) {
+                    md.append('\n');
+                }
+            }
+        }
+    }
+
+    private static void footer(StringBuilder md, Report r) {
+        md.append("<sub>점검 파일 ").append(r.diff().files().size()).append("개");
+        if (!r.diff().skippedFiles().isEmpty()) {
+            md.append(" · 건너뜀 ").append(r.diff().skippedFiles().size()).append("개");
+        }
+        if (!r.judged().failedFiles().isEmpty()) {
+            md.append(" · 판정 실패 ").append(r.judged().failedFiles().size()).append("개");
+        }
+        if (!r.verified().dropped().isEmpty()) {
+            md.append(" · 근거를 확인하지 못해 뺀 지적 ").append(r.verified().dropped().size()).append("건");
+        }
+        Map<String, Long> tiers = r.judged().routes().values().stream()
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        if (tiers.containsKey("LIGHT") || tiers.containsKey("HEAVY")) {
+            md.append(" · 가벼운 모델 ").append(tiers.getOrDefault("LIGHT", 0L)).append("개 / 고성능 모델 ")
+                    .append(tiers.getOrDefault("HEAVY", 0L)).append("개");
+        }
+        md.append(" · 커밋 `").append(r.headSha(), 0, Math.min(7, r.headSha().length())).append("`");
+        md.append(" · 머지 판단은 리뷰어가 해 주세요</sub>\n");
+    }
+
+    public static String slackSummary(String repository, int prNumber, String prUrl, VerifiedFindings verified, TestsResult tests) {
+        return "*" + repository + " #" + prNumber + "* 리뷰 완료: " + headline(verified, tests).replace("**", "*")
+                + "\n" + prUrl;
     }
 
     private static String escape(String s) {

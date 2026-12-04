@@ -1,0 +1,24 @@
+diff --git a/src/main/java/com/example/shop/order/OrderMapper.java b/src/main/java/com/example/shop/order/OrderMapper.java
+index 3294a44..ff2b5ac 100644
+--- a/src/main/java/com/example/shop/order/OrderMapper.java
++++ b/src/main/java/com/example/shop/order/OrderMapper.java
+@@ -12,5 +12,7 @@ public interface OrderMapper {
+ 
+     Order findById(@Param("id") long id);
+ 
++    List<Order> findByProductCode(@Param("productCode") String productCode);
++
+     List<Order> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/resources/mapper/OrderMapper.xml b/src/main/resources/mapper/OrderMapper.xml
+index 2eb5583..a3148d6 100644
+--- a/src/main/resources/mapper/OrderMapper.xml
++++ b/src/main/resources/mapper/OrderMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findByProductCode" resultType="com.example.shop.order.Order">
++        SELECT * FROM orders WHERE product_code = #{productCode} LIMIT 100
++    </select>
+ </mapper>

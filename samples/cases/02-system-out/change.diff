@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/example/shop/order/OrderServiceImpl.java b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+index 481fc61..931b4e5 100644
+--- a/src/main/java/com/example/shop/order/OrderServiceImpl.java
++++ b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+@@ -28,7 +28,7 @@ public class OrderServiceImpl implements OrderService {
+         order.setQuantity(request.quantity());
+         order.setTotalPrice(priceCalculator.total(request.quantity(), request.unitPrice(), request.memberGrade()));
+         orderMapper.insert(order);
+-        log.info("order created id={} product={}", order.getId(), order.getProductCode());
++        System.out.println("order created " + order.getId());
+         return order;
+     }
+ 

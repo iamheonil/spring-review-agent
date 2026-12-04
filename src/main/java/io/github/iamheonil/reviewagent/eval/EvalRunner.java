@@ -1,0 +1,243 @@
+package io.github.iamheonil.reviewagent.eval;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import io.github.iamheonil.reviewagent.ReviewProperties;
+import io.github.iamheonil.reviewagent.job.NewReviewJob;
+import io.github.iamheonil.reviewagent.job.ReviewJob;
+import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
+import io.github.iamheonil.reviewagent.job.StepStore;
+import io.github.iamheonil.reviewagent.review.FailureAnalysis;
+import io.github.iamheonil.reviewagent.review.Finding;
+import io.github.iamheonil.reviewagent.review.ReviewPipeline;
+import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
+import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
+import io.github.iamheonil.reviewagent.review.StepResults.TestStatus;
+import io.github.iamheonil.reviewagent.review.StepResults.TestsResult;
+import io.github.iamheonil.reviewagent.review.StepResults.VerifiedFindings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * samples/cases 의 케이스를 실제 파이프라인(실제 모델)으로 돌려
+ * 맞힌 지적 / 놓친 지적 / 잘못된 지적, 테스트 실패 감지, 처리 시간을 표로 남긴다.
+ *
+ * <pre>./gradlew bootRun --args='--spring.profiles.active=eval'</pre>
+ */
+@Component
+@Profile("eval")
+@Order(100)
+public class EvalRunner implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(EvalRunner.class);
+    static final String REPOSITORY = "eval/demo-app";
+
+    private final ReviewJobRepository jobs;
+    private final ReviewPipeline pipeline;
+    private final StepStore steps;
+    private final LocalScmClient scm;
+    private final JdbcClient jdbc;
+    private final JsonMapper jsonMapper;
+    private final ReviewProperties properties;
+    private final Path casesDir;
+    private final Path outputDir;
+
+    public EvalRunner(ReviewJobRepository jobs, ReviewPipeline pipeline, StepStore steps, LocalScmClient scm,
+                      JdbcClient jdbc, JsonMapper jsonMapper, ReviewProperties properties,
+                      @Value("${eval.cases-dir:samples/cases}") String casesDir,
+                      @Value("${eval.output-dir:eval-results}") String outputDir) {
+        this.jobs = jobs;
+        this.pipeline = pipeline;
+        this.steps = steps;
+        this.scm = scm;
+        this.jdbc = jdbc;
+        this.jsonMapper = jsonMapper;
+        this.properties = properties;
+        this.casesDir = Path.of(casesDir);
+        this.outputDir = Path.of(outputDir);
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        Path report = evaluate();
+        log.info("측정 결과: {}", report.toAbsolutePath());
+    }
+
+    public Path evaluate() {
+        List<EvalCase> cases = loadCases();
+        // 같은 케이스를 다시 측정할 수 있게 이전 측정 작업을 지운다
+        jdbc.sql("DELETE FROM review_job WHERE repository = :repo").param("repo", REPOSITORY).update();
+
+        List<CaseResult> results = new ArrayList<>();
+        for (int i = 0; i < cases.size(); i++) {
+            EvalCase c = cases.get(i);
+            int pr = i + 1;
+            scm.register(pr, c);
+            jobs.enqueue(new NewReviewJob(REPOSITORY, pr, LocalScmClient.headShaFor(pr)));
+            ReviewJob job = jobs.claimNext().orElseThrow();
+            long started = System.nanoTime();
+            String error = null;
+            try {
+                pipeline.run(job);
+                jobs.markDone(job.id());
+            } catch (RuntimeException e) {
+                error = e.toString();
+                jobs.markFailed(job, error, 1);
+            }
+            long ms = (System.nanoTime() - started) / 1_000_000;
+            CaseResult r = score(c, job.id(), ms, error);
+            log.info("[{}] {} → 맞힘 {} / 놓침 {} / 잘못 {} ({} ms)", c.id(), c.title(), r.tp(), r.fn(), r.fp(), ms);
+            results.add(r);
+        }
+        return write(results);
+    }
+
+    CaseResult score(EvalCase c, long jobId, long ms, String error) {
+        DiffResult diff = steps.load(jobId, "FETCH_DIFF", DiffResult.class).orElse(new DiffResult(List.of(), List.of()));
+        VerifiedFindings verified = steps.load(jobId, "VERIFY", VerifiedFindings.class).orElse(new VerifiedFindings(List.of(), List.of()));
+        JudgeResult judged = steps.load(jobId, "JUDGE", JudgeResult.class).orElse(new JudgeResult(List.of(), List.of(), Map.of()));
+        TestsResult tests = steps.load(jobId, "TESTS", TestsResult.class).orElse(null);
+        FailureAnalysis failure = steps.load(jobId, "FAILURE_ANALYSIS", FailureAnalysis.class).orElse(null);
+
+        List<Finding> unmatched = new ArrayList<>(verified.kept());
+        List<String> missed = new ArrayList<>();
+        int tp = 0;
+        for (EvalCase.Expected e : c.findings()) {
+            Set<Integer> lines = linesMatching(diff, e.path(), e.match());
+            Finding hit = unmatched.stream()
+                    .filter(f -> f.ruleId().equals(e.ruleId()) && f.path().equals(e.path()) && lines.contains(f.line()))
+                    .findFirst().orElse(null);
+            if (hit != null) {
+                tp++;
+                unmatched.remove(hit);
+            } else {
+                missed.add(e.ruleId());
+            }
+        }
+        List<String> wrong = unmatched.stream().map(f -> f.ruleId() + "@" + shortPath(f.path()) + ":" + f.line()).toList();
+
+        String testCheck = "-";
+        if (tests != null && tests.status() != TestStatus.SKIPPED) {
+            boolean failed = tests.status() == TestStatus.FAILED;
+            testCheck = (failed == c.testsFail() ? "O" : "X") + " (" + tests.status() + ")";
+            if (c.testsFail() && failure != null && c.suspect() != null) {
+                Set<Integer> suspectLines = diff.files().stream()
+                        .flatMap(f -> linesMatching(diff, f.path(), c.suspect()).stream())
+                        .collect(Collectors.toSet());
+                boolean found = failure.suspects().stream().anyMatch(s -> suspectLines.contains(s.line()));
+                testCheck += found ? ", 원인 줄 O" : ", 원인 줄 X";
+            }
+        }
+        Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
+        return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
+                testCheck, ms, tiers, error);
+    }
+
+    static Set<Integer> linesMatching(DiffResult diff, String path, String match) {
+        return diff.files().stream()
+                .filter(f -> f.path().equals(path))
+                .flatMap(f -> f.lines().stream())
+                .filter(l -> l.added() && l.content().contains(match))
+                .map(l -> l.lineNumber())
+                .collect(Collectors.toSet());
+    }
+
+    private Path write(List<CaseResult> results) {
+        int tp = results.stream().mapToInt(CaseResult::tp).sum();
+        int fn = results.stream().mapToInt(CaseResult::fn).sum();
+        int fp = results.stream().mapToInt(CaseResult::fp).sum();
+        long totalMs = results.stream().mapToLong(CaseResult::ms).sum();
+
+        StringBuilder md = new StringBuilder();
+        md.append("# 측정 결과 ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))).append("\n\n");
+        md.append("- 모델: ").append(modelDescription()).append('\n');
+        md.append("- 테스트 실행: ").append(properties.tests().mode()).append('\n');
+        md.append("- 케이스 ").append(results.size()).append("개, 총 ").append(totalMs / 1000).append("초\n\n");
+        md.append("| 지표 | 값 |\n|---|---|\n");
+        md.append("| 맞힌 지적 (정답 ").append(tp + fn).append("건 중) | ").append(tp).append(" |\n");
+        md.append("| 놓친 지적 | ").append(fn).append(" |\n");
+        md.append("| 잘못된 지적 | ").append(fp).append(" |\n");
+        md.append("| 재현율 (맞힘 / 정답) | ").append(percent(tp, tp + fn)).append(" |\n");
+        md.append("| 정밀도 (맞힘 / 남긴 지적) | ").append(percent(tp, tp + fp)).append(" |\n");
+        md.append("| 근거 검증으로 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
+
+        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 검증으로 뺌 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|\n");
+        for (CaseResult r : results) {
+            md.append("| ").append(r.evalCase().id()).append(" ").append(r.evalCase().title())
+                    .append(" | ").append(r.tp())
+                    .append(" | ").append(r.fn()).append(r.missed().isEmpty() ? "" : " " + r.missed())
+                    .append(" | ").append(r.fp()).append(r.wrong().isEmpty() ? "" : " " + r.wrong())
+                    .append(" | ").append(r.dropped())
+                    .append(" | ").append(r.testCheck())
+                    .append(" | ").append(r.tiers().isEmpty() ? "-" : r.tiers())
+                    .append(" | ").append(r.ms() / 1000.0).append("초")
+                    .append(r.error() == null ? "" : " (오류: " + r.error().replace("|", "/") + ")")
+                    .append(" |\n");
+        }
+        try {
+            Files.createDirectories(outputDir);
+            Path file = outputDir.resolve("eval-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".md");
+            Files.writeString(file, md.toString(), StandardCharsets.UTF_8);
+            return file;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private String modelDescription() {
+        var m = properties.models();
+        return m.light().isBlank() || m.heavy().isBlank() ? "기본 모델 1개" : "가벼운 " + m.light() + " / 고성능 " + m.heavy();
+    }
+
+    List<EvalCase> loadCases() {
+        try (Stream<Path> dirs = Files.list(casesDir)) {
+            List<EvalCase> cases = new ArrayList<>();
+            for (Path dir : dirs.filter(Files::isDirectory).sorted().toList()) {
+                JsonNode json = jsonMapper.readTree(Files.readString(dir.resolve("expected.json"), StandardCharsets.UTF_8));
+                List<EvalCase.Expected> expected = new ArrayList<>();
+                for (JsonNode f : json.path("findings")) {
+                    expected.add(new EvalCase.Expected(f.path("ruleId").asString(), f.path("path").asString(), f.path("match").asString()));
+                }
+                cases.add(new EvalCase(dir.getFileName().toString(), dir, json.path("title").asString(), expected,
+                        json.path("testsFail").asBoolean(false), json.path("suspect").isMissingNode() ? null : json.path("suspect").asString()));
+            }
+            return cases;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String percent(int a, int b) {
+        return b == 0 ? "-" : Math.round(a * 1000.0 / b) / 10.0 + "%";
+    }
+
+    private static String shortPath(String path) {
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    record CaseResult(EvalCase evalCase, int tp, int fn, int fp, List<String> missed, List<String> wrong, int dropped,
+                      String testCheck, long ms, Map<String, Long> tiers, String error) {
+    }
+
+}

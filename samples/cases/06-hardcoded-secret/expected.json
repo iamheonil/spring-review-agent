@@ -1,0 +1,10 @@
+{
+  "title": "API 키 하드코딩",
+  "findings": [
+    {
+      "ruleId": "SEC-002",
+      "path": "src/main/java/com/example/shop/order/PaymentClient.java",
+      "match": "API_KEY = "
+    }
+  ]
+}

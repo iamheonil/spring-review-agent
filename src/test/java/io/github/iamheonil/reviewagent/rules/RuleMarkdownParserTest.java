@@ -1,9 +1,7 @@
 package io.github.iamheonil.reviewagent.rules;
 
 import java.util.List;
-import java.util.Map;
 
-import io.github.iamheonil.reviewagent.ReviewProperties;
 import io.github.iamheonil.reviewagent.diff.Layer;
 import org.junit.jupiter.api.Test;
 
@@ -55,9 +53,7 @@ class RuleMarkdownParserTest {
 
     @Test
     void 샘플_규칙_세트를_읽는다() {
-        RuleRepository repo = new RuleRepository(new ReviewProperties(
-                "rulesets", "spring-common", Map.of(), 6, 3, java.time.Duration.ofSeconds(5), 30,
-                new ReviewProperties.GitHub("", "", "")));
+        RuleRepository repo = new RuleRepository(io.github.iamheonil.reviewagent.routing.ModelRouterTest.props("", ""));
         List<Rule> rules = repo.rules("spring-common");
         assertThat(rules).hasSizeGreaterThanOrEqualTo(10);
         assertThat(rules).allSatisfy(r -> {

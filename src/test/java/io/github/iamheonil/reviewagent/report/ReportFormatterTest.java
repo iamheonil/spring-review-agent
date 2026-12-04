@@ -1,35 +1,72 @@
 package io.github.iamheonil.reviewagent.report;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import io.github.iamheonil.reviewagent.impact.ImpactResult;
+import io.github.iamheonil.reviewagent.review.FailureAnalysis;
 import io.github.iamheonil.reviewagent.review.Finding;
 import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
+import io.github.iamheonil.reviewagent.review.StepResults.ImpactStep;
 import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
+import io.github.iamheonil.reviewagent.review.StepResults.TestStatus;
+import io.github.iamheonil.reviewagent.review.StepResults.TestsResult;
 import io.github.iamheonil.reviewagent.review.StepResults.VerifiedFindings;
 import io.github.iamheonil.reviewagent.rules.Rule;
+import io.github.iamheonil.reviewagent.testing.TestRunResult;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ReportFormatterTest {
 
+    static final Rule RULE = new Rule("team", "SEC-001", "SQL 을 문자열로 이어 붙이지 않는다", Set.of("all"), "b", "팀 표준 4.1절");
+    static final Finding FINDING = new Finding("SEC-001", "a/OrderMapper.java", 7, "입력값을 | 로 이어 붙임", "#{} 로 바인딩");
+
     @Test
-    void 지적과_근거와_제외_건수를_보여준다() {
-        Rule rule = new Rule("team", "SEC-001", "SQL 을 문자열로 이어 붙이지 않는다", Set.of("all"), "b", "팀 표준 4.1절");
-        Finding f = new Finding("SEC-001", "a/OrderMapper.java", 7, "입력값을 | 로 이어 붙임", "#{} 로 바인딩");
-        String md = ReportFormatter.format("team", "abcdef1234", new DiffResult(List.of(), List.of("x.png")),
-                new JudgeResult(List.of(f), List.of()),
-                new VerifiedFindings(List.of(f), List.of(new Finding("X", "p", 1, "m", "s"))),
-                (rs, id) -> id.equals("SEC-001") ? Optional.of(rule) : Optional.empty());
+    void 지적_영향범위_테스트실패_원인분석을_보여준다() {
+        TestRunResult failedRun = new TestRunResult(false, List.of("a.PriceCalculatorTest"),
+                List.of("a.PriceCalculatorTest#vip: expected 18000 but was 17000"), "", 3400);
+        String md = ReportFormatter.format(new ReportFormatter.Report("team", "abcdef1234",
+                        new DiffResult(List.of(), List.of("x.png")),
+                        new ImpactStep(new ImpactResult(List.of("PriceCalculator#discount"),
+                                List.of("POST /orders → OrderController#create → OrderServiceImpl#create → PriceCalculator#total → PriceCalculator#discount"),
+                                Set.of("PriceCalculator")), null),
+                        new JudgeResult(List.of(FINDING), List.of(), Map.of("a", "LIGHT", "b", "HEAVY")),
+                        new VerifiedFindings(List.of(FINDING), List.of(new Finding("X", "p", 1, "m", "s"))),
+                        new TestsResult(TestStatus.FAILED, List.of("a.PriceCalculatorTest"), List.of(failedRun, failedRun, failedRun), List.of(), null),
+                        new FailureAnalysis("VIP 할인율이 15% 로 바뀜", List.of(new FailureAnalysis.Suspect("a/PriceCalculator.java", 12, "할인율 변경")))),
+                (rs, id) -> id.equals("SEC-001") ? Optional.of(RULE) : Optional.empty());
 
         assertThat(md).startsWith(ReportFormatter.MARKER)
-                .contains("**1건**")
+                .contains("표준 위반 **1건** · 관련 테스트 **실패**")
                 .contains("`a/OrderMapper.java:7` | SEC-001 SQL 을 문자열로 이어 붙이지 않는다 | 입력값을 \\| 로 이어 붙임")
                 .contains("근거: 팀 표준 4.1절")
+                .contains("바뀐 메서드 1개 → 호출 경로 1개")
+                .contains("`POST /orders → OrderController#create")
+                .contains("실패한 테스트 다시 실행 2회")
+                .contains("expected 18000 but was 17000")
+                .contains("**원인 분석**: VIP 할인율이 15% 로 바뀜")
+                .contains("`a/PriceCalculator.java:12` 할인율 변경")
                 .contains("근거를 확인하지 못해 뺀 지적 1건")
-                .contains("건너뜀 1개")
+                .contains("가벼운 모델 1개 / 고성능 모델 1개")
                 .contains("`abcdef1`");
+    }
+
+    @Test
+    void 테스트를_안_돌렸고_코드를_못_받았을_때() {
+        String md = ReportFormatter.format(new ReportFormatter.Report("team", "abc1234",
+                        new DiffResult(List.of(), List.of()),
+                        new ImpactStep(ImpactResult.empty(), "git fetch 실패"),
+                        new JudgeResult(List.of(), List.of(), Map.of()),
+                        new VerifiedFindings(List.of(), List.of()),
+                        new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "테스트 실행 꺼짐"), null),
+                (rs, id) -> Optional.empty());
+        assertThat(md).contains("표준 위반 없음 · 테스트 실행 안 함")
+                .contains("코드를 받지 못해 분석하지 못했어요. (git fetch 실패)")
+                .contains("테스트 실행 꺼짐")
+                .doesNotContain("가벼운 모델");
     }
 }

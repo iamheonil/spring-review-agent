@@ -16,6 +16,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxAttempts   작업 하나를 다시 시도하는 최대 횟수
  * @param pollInterval  큐를 확인하는 간격
  * @param maxFiles      PR 하나에서 점검할 최대 파일 수 (나머지는 리포트에 "건너뜀"으로 표시)
+ * @param workspaceDir  영향도 분석·테스트 실행용으로 PR 코드를 받아 둘 폴더
  */
 @ConfigurationProperties(prefix = "review")
 public record ReviewProperties(
@@ -26,7 +27,11 @@ public record ReviewProperties(
         @DefaultValue("3") int maxAttempts,
         @DefaultValue("5s") Duration pollInterval,
         @DefaultValue("30") int maxFiles,
-        @DefaultValue GitHub github) {
+        @DefaultValue("review-workspaces") String workspaceDir,
+        @DefaultValue GitHub github,
+        @DefaultValue Tests tests,
+        @DefaultValue Models models,
+        @DefaultValue Slack slack) {
 
     public String rulesetFor(String repository) {
         return repositories.getOrDefault(repository, defaultRuleset);
@@ -36,10 +41,48 @@ public record ReviewProperties(
      * @param apiUrl        GitHub API 주소 (GitHub Enterprise면 바꿔서 사용)
      * @param token         PR 조회·코멘트에 쓰는 토큰
      * @param webhookSecret 웹훅 서명 검증용 비밀값
+     * @param cloneUrl      git clone 주소의 앞부분 (GitHub Enterprise 면 https://&lt;호스트&gt;)
      */
     public record GitHub(
             @DefaultValue("https://api.github.com") String apiUrl,
             @DefaultValue("") String token,
-            @DefaultValue("") String webhookSecret) {
+            @DefaultValue("") String webhookSecret,
+            @DefaultValue("https://github.com") String cloneUrl) {
+    }
+
+    /**
+     * 관련 테스트 실행. PR 코드를 실행하는 일이라 기본은 꺼 둔다.
+     *
+     * @param mode        off: 실행 안 함, process: 이 서버에서 바로 실행(믿을 수 있는 저장소만), docker: 일회용 컨테이너에서 실행
+     * @param timeout     테스트 한 번의 제한 시간
+     * @param maxReruns   실패한 테스트를 다시 돌리는 최대 횟수. 다시 돌려서 통과하면 불안정(flaky) 테스트로 표시
+     * @param dockerImage docker 모드에서 쓸 이미지
+     */
+    public record Tests(
+            @DefaultValue("off") String mode,
+            @DefaultValue("10m") Duration timeout,
+            @DefaultValue("2") int maxReruns,
+            @DefaultValue("eclipse-temurin:21-jdk") String dockerImage) {
+
+        public boolean enabled() {
+            return !"off".equalsIgnoreCase(mode);
+        }
+    }
+
+    /**
+     * 모델 라우팅. 둘 다 비어 있으면 기본 모델 하나만 쓴다.
+     *
+     * @param light           작은 변경에 쓰는 가벼운 모델 (예: qwen2.5-coder:3b)
+     * @param heavy           큰 변경·서비스/SQL 변경·실패 원인 분석에 쓰는 고성능 모델 (예: qwen2.5-coder:14b)
+     * @param lightMaxLines   이 줄 수 이하로 바뀐 파일만 가벼운 모델로 본다
+     */
+    public record Models(
+            @DefaultValue("") String light,
+            @DefaultValue("") String heavy,
+            @DefaultValue("40") int lightMaxLines) {
+    }
+
+    /** @param webhookUrl Slack Incoming Webhook 주소. 비어 있으면 알림을 보내지 않는다. */
+    public record Slack(@DefaultValue("") String webhookUrl) {
     }
 }

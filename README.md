@@ -15,10 +15,17 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | 웹훅 → 작업 큐 → Diff 분석 + 표준 RAG → 근거 검증 → PR 코멘트 | 완료 |
-| 2 | 영향도 분석(JavaParser 호출 관계), 관련 테스트 실행, 실패 시 Diff 분석으로 되돌아가는 루프, Gitea 연동 | 예정 |
-| 3 | 변경 난이도별 모델 라우팅, Slack 알림, 정확도·처리 시간 측정표 | 예정 |
+| 2 | 영향도 분석(JavaParser 호출 관계, Mapper XML), 관련 테스트 실행, 실패 시 재실행·원인 분석 | 완료 |
+| 3 | 변경별 모델 라우팅, Slack 알림, 샘플 PR 10개 측정 명령 | 완료 |
+| - | 실제 로컬 모델로 측정한 결과표 | 아직 (아래 "측정" 참고) |
+| - | Gitea 연동 | 예정 (`ScmClient` 구현 하나 추가) |
 
-## 동작 방식 (1단계)
+## 동작 방식
+
+```
+FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → TESTS ─(계속 실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
+                                                         └─ 실패한 테스트만 다시 실행 (최대 2회)
+```
 
 1. **웹훅 수신** `POST /webhooks/github`
    `X-Hub-Signature-256` HMAC 서명을 검증하고, `pull_request` 의 opened / synchronize / reopened 만 받습니다.
@@ -26,16 +33,24 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 2. **작업 큐** PostgreSQL 테이블 `review_job`
    워커는 `FOR UPDATE SKIP LOCKED` 로 작업을 꺼내므로 여러 대를 띄워도 같은 작업을 두 번 처리하지 않습니다.
    실패하면 30초부터 두 배씩 늘려 다시 시도하고, 횟수를 다 쓰면 `FAILED` 로 남깁니다.
-   10분 넘게 `RUNNING` 인 작업은 워커가 죽은 것으로 보고 다시 꺼냅니다.
-   Kafka나 Redis 없이 DB 하나로 해결해서 설치할 것을 줄였습니다.
+   10분 넘게 `RUNNING` 인 작업은 워커가 죽은 것으로 보고 다시 꺼냅니다. Kafka나 Redis 없이 DB 하나로 해결했습니다.
 3. **단계별 상태 저장** `review_step`
-   `FETCH_DIFF → RETRIEVE_RULES → JUDGE → VERIFY → PUBLISH` 각 단계 결과를 JSON으로 저장합니다.
-   예를 들어 코멘트 등록에서 실패하면 다시 돌 때 LLM 판정은 하지 않고 저장된 결과를 씁니다.
+   각 단계 결과를 JSON으로 저장합니다. 예를 들어 코멘트 등록에서 실패하면 다시 돌 때 LLM 판정과 테스트는 다시 하지 않습니다.
 4. **Diff 분석** unified diff를 파일별로 나누고 새 파일 기준 줄 번호를 붙입니다. 경로로 계층(controller, service, repository, mapper-xml 등)을 추정합니다.
-5. **표준 검색 (RAG)** 바뀐 코드로 pgvector에서 비슷한 규칙을 찾고, 그 계층에 적용되지 않는 규칙은 뺍니다.
-6. **판정** LLM에 바뀐 코드와 검색된 규칙만 주고 JSON으로 지적을 받습니다. 파일 하나가 실패해도 나머지는 계속합니다.
-7. **근거 검증** 규칙 ID가 검색 결과에 있는지, 줄 번호가 실제로 바뀐 줄인지 코드로 확인합니다. 뺀 지적 수는 리포트에 표시합니다.
-8. **PR 코멘트** 같은 PR에 다시 푸시하면 새 코멘트를 달지 않고 기존 코멘트를 고칩니다.
+5. **영향도 분석** PR 의 head 커밋을 받아 JavaParser 로 호출 그래프를 만듭니다.
+   필드·파라미터·지역 변수의 선언 타입으로 호출 대상을 찾고, 인터페이스는 구현 클래스로 잇습니다.
+   Mapper XML 은 `namespace` + SQL `id` 로 Mapper 인터페이스 메서드와 잇습니다.
+   바뀐 메서드에서 부른 쪽으로 거슬러 올라가 `POST /orders → OrderController#create → OrderServiceImpl#create → PriceCalculator#total → PriceCalculator#discount` 같은 경로를 보여 줍니다.
+   (타입 추론기 없이 이름 기반이라 오버로드는 합쳐서 봅니다.) 코드를 못 받으면 이 단계만 건너뛰고 리뷰는 계속합니다.
+6. **표준 검색 (RAG)** 바뀐 코드로 pgvector에서 비슷한 규칙을 찾고, 그 계층에 적용되지 않는 규칙은 뺍니다.
+7. **모델 라우팅 + 판정** 파일마다 모델을 고릅니다. 서비스·Mapper·SQL 이나 40줄 넘게 바뀐 파일은 고성능 모델, 나머지는 가벼운 모델.
+   LLM에는 바뀐 코드와 검색된 규칙만 주고 JSON으로 지적을 받습니다. 파일 하나가 실패해도 나머지는 계속합니다.
+8. **근거 검증** 규칙 ID가 검색 결과에 있는지, 줄 번호가 실제로 바뀐 줄인지 코드로 확인합니다. 뺀 지적 수는 리포트에 표시합니다.
+9. **관련 테스트** 영향받는 클래스를 참조하는 테스트 클래스만 골라 Gradle/Maven 으로 실행하고 JUnit XML 에서 실패를 읽습니다.
+   실패하면 실패한 테스트만 최대 2번 다시 돌립니다. 다시 돌려서 통과하면 불안정(flaky) 테스트로 표시하고,
+   끝까지 실패하면 실패 내용·호출 경로·바뀐 코드를 고성능 모델에 주고 원인 줄을 짚게 합니다. 이때도 바뀐 줄이 아니면 버립니다.
+   PR 코드를 실행하는 일이라 기본은 꺼져 있고(`TESTS_MODE=off`), `docker` 모드는 메모리·CPU·프로세스 수를 제한한 일회용 컨테이너에서 돌립니다.
+10. **PR 코멘트·Slack** 같은 PR에 다시 푸시하면 기존 코멘트를 고칩니다. Slack 에는 요약과 PR 링크만 보내고, 머지는 사람이 합니다.
 
 ## 규칙 세트
 
@@ -80,7 +95,44 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 | `CHAT_MODEL` | `qwen2.5-coder:7b` | 판정 모델 |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `bge-m3` / `1024` | 임베딩 모델과 차원 (모델을 바꾸면 차원도 맞춰야 함) |
 | `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise 면 `https://<호스트>/api/v3` |
+| `LIGHT_MODEL` / `HEAVY_MODEL` | (비어 있음) | 둘 다 정하면 파일마다 모델을 골라 씀 (예: `qwen2.5-coder:3b` / `qwen2.5-coder:14b`) |
+| `TESTS_MODE` | `off` | `off` / `process`(이 서버에서 실행, 믿을 수 있는 저장소만) / `docker`(일회용 컨테이너) |
+| `SLACK_WEBHOOK_URL` | (비어 있음) | Slack Incoming Webhook 주소 |
+| `GITHUB_CLONE_URL` | `https://github.com` | 영향도 분석·테스트용으로 코드를 받을 주소 |
 | `SPRING_PROFILES_ACTIVE=cloud` | | 판정만 Claude API 로 (임베딩은 로컬 유지), `ANTHROPIC_API_KEY` 필요 |
+
+## 측정
+
+`samples/demo-app` 은 주문 API 하나짜리 Spring Boot + MyBatis 샘플 앱이고,
+`samples/cases/` 에는 이 앱에 위반이나 버그를 일부러 넣은 PR 10개가 있습니다 (`samples/tools/make_cases.py` 로 다시 만들 수 있음).
+
+| 케이스 | 넣은 문제 | 정답 |
+|---|---|---|
+| 01 | 컨트롤러에서 Mapper 직접 호출 | CTRL-001 |
+| 02 | `System.out.println` | ERR-002 |
+| 03 | 빈 `catch (Exception e)` | ERR-001 |
+| 04 | MyBatis `${sort}` | SEC-001 |
+| 05 | `SELECT *` | SQL-001 |
+| 06 | API 키 하드코딩 | SEC-002 |
+| 07 | `@Autowired` 필드 주입 | DI-001 |
+| 08 | 로그에 비밀번호 | LOG-001 |
+| 09 | 위반 없는 4계층 변경 | 지적 없어야 함 (잘못된 지적 확인용) |
+| 10 | VIP 할인율 10% → 15% 버그 | 지적 없음, 관련 테스트 실패 + 원인 줄 지목 |
+
+실제 모델로 돌리려면:
+
+```bash
+docker compose up -d postgres ollama
+docker compose exec ollama ollama pull bge-m3
+docker compose exec ollama ollama pull qwen2.5-coder:7b
+./gradlew bootRun --args='--spring.profiles.active=eval'
+# 라우팅까지 보려면 LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b 를 붙이고 두 모델을 받아 둔다
+```
+
+`eval-results/eval-<시각>.md` 에 맞힌 지적 / 놓친 지적 / 잘못된 지적, 재현율·정밀도, 테스트 실패 감지, 케이스별 처리 시간이 남습니다.
+샘플 앱의 테스트도 실제로 돌리므로 처음 한 번은 Gradle 의존성을 받습니다. (`TESTS_MODE=off` 로 끌 수 있음)
+
+> 아직 실제 모델로 측정한 결과는 없습니다. 결과가 나오면 이 자리에 표를 붙입니다.
 
 ## 테스트
 
@@ -88,11 +140,15 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 ./gradlew test
 ```
 
-- 단위 테스트: diff 파싱, 웹훅 서명(GitHub 문서 예시 값), 규칙 파싱, 근거 검증, 리포트
+- 단위 테스트: diff 파싱, 웹훅 서명(GitHub 문서 예시 값), 규칙 파싱, 근거 검증, 리포트, 모델 라우팅,
+  샘플 앱으로 호출 그래프·영향 경로 확인, 관련 테스트 찾기, JUnit XML 실패 읽기
 - 통합 테스트(Testcontainers, `pgvector/pgvector:pg17`): 웹훅 → 큐 → 파이프라인 → 코멘트,
-  실패 후 끝난 단계 건너뛰기, 재시도 소진 시 `FAILED`, 워커 4개가 작업 40개를 동시에 꺼낼 때 중복 없음.
-  LLM 과 GitHub 만 대역으로 바꾸고 DB 와 벡터 검색은 실제로 돕니다. Docker 가 필요합니다.
+  실패 후 끝난 단계 건너뛰기, 테스트 계속 실패 → 실패한 것만 재실행 → 원인 분석, 재실행 통과 → 불안정 테스트 표시,
+  코드를 못 받아도 표준 점검은 올리기, 재시도 소진 시 `FAILED`, 워커 4개가 작업 40개를 동시에 꺼낼 때 중복 없음,
+  측정 명령이 케이스 10개를 끝까지 돌리는지.
+  LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
+- `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
 
 ## 기술
 
-Java 21 · Spring Boot 4.2 · Spring AI 2.1 · PostgreSQL + pgvector · Flyway · Ollama · Testcontainers
+Java 21 · Spring Boot 4.2 · Spring AI 2.1 · PostgreSQL + pgvector · Flyway · JavaParser · Ollama · Testcontainers

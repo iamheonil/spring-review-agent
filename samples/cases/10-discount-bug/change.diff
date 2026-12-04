@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/example/shop/order/PriceCalculator.java b/src/main/java/com/example/shop/order/PriceCalculator.java
+index 5bafdc1..9e89e4a 100644
+--- a/src/main/java/com/example/shop/order/PriceCalculator.java
++++ b/src/main/java/com/example/shop/order/PriceCalculator.java
+@@ -13,7 +13,7 @@ public class PriceCalculator {
+ 
+     long discount(long base, String memberGrade) {
+         if ("VIP".equals(memberGrade)) {
+-            return base * 10 / 100;
++            return base * 15 / 100;
+         }
+         if ("GOLD".equals(memberGrade)) {
+             return base * 5 / 100;

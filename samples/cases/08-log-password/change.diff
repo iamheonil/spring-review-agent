@@ -1,0 +1,22 @@
+diff --git a/src/main/java/com/example/shop/member/LoginService.java b/src/main/java/com/example/shop/member/LoginService.java
+new file mode 100644
+index 0000000..43a296e
+--- /dev/null
++++ b/src/main/java/com/example/shop/member/LoginService.java
+@@ -0,0 +1,16 @@
++package com.example.shop.member;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++import org.springframework.stereotype.Service;
++
++@Service
++public class LoginService {
++
++    private static final Logger log = LoggerFactory.getLogger(LoginService.class);
++
++    public boolean login(String username, String password) {
++        log.info("login attempt username={} password={}", username, password);
++        return username != null && password != null && password.length() >= 8;
++    }
++}

@@ -1,0 +1,10 @@
+{
+  "title": "SELECT * 추가",
+  "findings": [
+    {
+      "ruleId": "SQL-001",
+      "path": "src/main/resources/mapper/OrderMapper.xml",
+      "match": "SELECT *"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "title": "예외를 잡고 아무것도 안 함",
+  "findings": [
+    {
+      "ruleId": "ERR-001",
+      "path": "src/main/java/com/example/shop/order/OrderServiceImpl.java",
+      "match": "catch (Exception e)"
+    }
+  ]
+}

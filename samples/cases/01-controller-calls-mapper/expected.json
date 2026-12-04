@@ -1,0 +1,10 @@
+{
+  "title": "컨트롤러에서 Mapper 직접 호출",
+  "findings": [
+    {
+      "ruleId": "CTRL-001",
+      "path": "src/main/java/com/example/shop/order/OrderController.java",
+      "match": "orderMapper.findById(id)"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+diff --git a/src/main/java/com/example/shop/order/OrderController.java b/src/main/java/com/example/shop/order/OrderController.java
+index f4f63a4..0dab10d 100644
+--- a/src/main/java/com/example/shop/order/OrderController.java
++++ b/src/main/java/com/example/shop/order/OrderController.java
+@@ -26,6 +26,11 @@ public class OrderController {
+         return OrderResponse.from(orderService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return orderService.count();
++    }
++
+     @GetMapping("/{id}")
+     public OrderResponse get(@PathVariable long id) {
+         return OrderResponse.from(orderService.findById(id));
+diff --git a/src/main/java/com/example/shop/order/OrderMapper.java b/src/main/java/com/example/shop/order/OrderMapper.java
+index 3294a44..4dc4ec8 100644
+--- a/src/main/java/com/example/shop/order/OrderMapper.java
++++ b/src/main/java/com/example/shop/order/OrderMapper.java
+@@ -10,6 +10,8 @@ public interface OrderMapper {
+ 
+     void insert(Order order);
+ 
++    long countAll();
++
+     Order findById(@Param("id") long id);
+ 
+     List<Order> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/order/OrderService.java b/src/main/java/com/example/shop/order/OrderService.java
+index 9a6f106..66dbf9c 100644
+--- a/src/main/java/com/example/shop/order/OrderService.java
++++ b/src/main/java/com/example/shop/order/OrderService.java
+@@ -8,5 +8,7 @@ public interface OrderService {
+ 
+     Order findById(long id);
+ 
++    long count();
++
+     List<Order> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/order/OrderServiceImpl.java b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+index 481fc61..e172a9f 100644
+--- a/src/main/java/com/example/shop/order/OrderServiceImpl.java
++++ b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+@@ -32,6 +32,12 @@ public class OrderServiceImpl implements OrderService {
+         return order;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return orderMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Order findById(long id) {
+diff --git a/src/main/resources/mapper/OrderMapper.xml b/src/main/resources/mapper/OrderMapper.xml
+index 2eb5583..8f22b1d 100644
+--- a/src/main/resources/mapper/OrderMapper.xml
++++ b/src/main/resources/mapper/OrderMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM orders
++    </select>
+ </mapper>

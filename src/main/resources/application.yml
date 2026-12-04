@@ -38,10 +38,25 @@ review:
   max-attempts: 3
   max-files: 30
   poll-interval: 5s
+  workspace-dir: ${WORKSPACE_DIR:${java.io.tmpdir}/review-workspaces}
   github:
     api-url: ${GITHUB_API_URL:https://api.github.com}
+    clone-url: ${GITHUB_CLONE_URL:https://github.com}
     token: ${GITHUB_TOKEN:}
     webhook-secret: ${WEBHOOK_SECRET:}
+  tests:
+    # off | process | docker. PR 코드를 실행하므로 믿을 수 있는 저장소에서만 process 를 쓴다
+    mode: ${TESTS_MODE:off}
+    timeout: 10m
+    max-reruns: 2
+    docker-image: ${TESTS_DOCKER_IMAGE:eclipse-temurin:21-jdk}
+  models:
+    # 둘 다 채우면 파일마다 가벼운/고성능 모델을 골라 쓴다. 비우면 CHAT_MODEL 하나만 사용
+    light: ${LIGHT_MODEL:}
+    heavy: ${HEAVY_MODEL:}
+    light-max-lines: 40
+  slack:
+    webhook-url: ${SLACK_WEBHOOK_URL:}
 
 management:
   endpoints:
@@ -64,3 +79,19 @@ spring:
         options:
           model: ${CHAT_MODEL:claude-sonnet-5-5}
           temperature: 0.0
+
+---
+# eval 프로필: samples/cases 를 실제 모델로 돌려 측정표를 만든다
+spring:
+  config:
+    activate:
+      on-profile: eval
+  main:
+    web-application-type: none
+review:
+  worker:
+    enabled: false
+  tests:
+    mode: ${TESTS_MODE:process}
+  github:
+    webhook-secret: eval-only

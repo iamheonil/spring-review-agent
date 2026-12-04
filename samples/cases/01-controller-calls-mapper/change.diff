@@ -1,0 +1,27 @@
+diff --git a/src/main/java/com/example/shop/order/OrderController.java b/src/main/java/com/example/shop/order/OrderController.java
+index f4f63a4..842758f 100644
+--- a/src/main/java/com/example/shop/order/OrderController.java
++++ b/src/main/java/com/example/shop/order/OrderController.java
+@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
+ public class OrderController {
+ 
+     private final OrderService orderService;
++    private final OrderMapper orderMapper;
+ 
+-    public OrderController(OrderService orderService) {
++    public OrderController(OrderService orderService, OrderMapper orderMapper) {
+         this.orderService = orderService;
++        this.orderMapper = orderMapper;
+     }
+ 
+     @PostMapping
+@@ -28,7 +30,8 @@ public class OrderController {
+ 
+     @GetMapping("/{id}")
+     public OrderResponse get(@PathVariable long id) {
+-        return OrderResponse.from(orderService.findById(id));
++        Order order = orderMapper.findById(id);
++        return OrderResponse.from(order);
+     }
+ 
+     @GetMapping

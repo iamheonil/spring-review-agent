@@ -6,6 +6,7 @@ import java.util.stream.Collectors;
 import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.rules.Rule;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,12 +33,15 @@ public class LlmStandardsJudge implements StandardsJudge {
     }
 
     @Override
-    public List<Finding> judge(FileDiff file, List<Rule> candidateRules) {
+    public List<Finding> judge(FileDiff file, List<Rule> candidateRules, String model) {
         if (candidateRules.isEmpty()) {
             return List.of();
         }
-        Output output = chatClient.prompt()
-                .user(userPrompt(file, candidateRules))
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt().user(userPrompt(file, candidateRules));
+        if (model != null) {
+            request = request.options(ChatOptions.builder().model(model));
+        }
+        Output output = request
                 .call()
                 .entity(Output.class);
         if (output == null || output.findings() == null) {

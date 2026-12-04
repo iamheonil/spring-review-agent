@@ -1,0 +1,10 @@
+{
+  "title": "MyBatis ${} 로 정렬 컬럼 주입",
+  "findings": [
+    {
+      "ruleId": "SEC-001",
+      "path": "src/main/resources/mapper/OrderMapper.xml",
+      "match": "${sort}"
+    }
+  ]
+}

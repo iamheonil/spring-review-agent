@@ -4,7 +4,9 @@ import java.util.List;
 import java.util.Map;
 
 import io.github.iamheonil.reviewagent.diff.FileDiff;
+import io.github.iamheonil.reviewagent.impact.ImpactResult;
 import io.github.iamheonil.reviewagent.rules.Rule;
+import io.github.iamheonil.reviewagent.testing.TestRunResult;
 
 /** 단계별 결과. review_step 테이블에 JSON 으로 저장된다. */
 public final class StepResults {
@@ -15,16 +17,38 @@ public final class StepResults {
     public record DiffResult(List<FileDiff> files, List<String> skippedFiles) {
     }
 
+    /** error 가 있으면 영향도 분석을 못 한 것 (코드 받기 실패 등). 리뷰는 계속한다. */
+    public record ImpactStep(ImpactResult result, String error) {
+    }
+
     public record RetrievedRules(Map<String, List<Rule>> byPath) {
     }
 
-    public record JudgeResult(List<Finding> findings, List<String> failedFiles) {
+    /** routes: 파일 경로 → 판정에 쓴 모델 등급 (DEFAULT, LIGHT, HEAVY) */
+    public record JudgeResult(List<Finding> findings, List<String> failedFiles, Map<String, String> routes) {
     }
 
     /** dropped: 근거 규칙이 검색 결과에 없거나, 바뀌지 않은 줄을 짚은 지적. 리포트에 개수만 보여 준다. */
     public record VerifiedFindings(List<Finding> kept, List<Finding> dropped) {
     }
 
+    public enum TestStatus { SKIPPED, NO_TESTS, PASSED, FLAKY, FAILED, ERROR }
+
+    /**
+     * @param runs  실행 기록. 첫 번째가 전체 관련 테스트, 그 뒤는 실패한 테스트만 다시 돌린 것
+     * @param flaky 다시 돌렸더니 통과한 테스트 클래스
+     */
+    public record TestsResult(TestStatus status, List<String> testClasses, List<TestRunResult> runs, List<String> flaky,
+                              String note) {
+
+        public TestRunResult lastRun() {
+            return runs.isEmpty() ? null : runs.getLast();
+        }
+    }
+
     public record PublishResult(String commentUrl, int findings) {
+    }
+
+    public record NotifyResult(boolean sent) {
     }
 }

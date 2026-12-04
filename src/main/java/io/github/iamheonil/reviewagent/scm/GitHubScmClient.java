@@ -1,5 +1,9 @@
 package io.github.iamheonil.reviewagent.scm;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Map;
 
 import io.github.iamheonil.reviewagent.ReviewProperties;
@@ -12,6 +16,7 @@ import tools.jackson.databind.JsonNode;
 public class GitHubScmClient implements ScmClient {
 
     private final RestClient rest;
+    private final ReviewProperties.GitHub github;
 
     public GitHubScmClient(RestClient.Builder builder, ReviewProperties properties) {
         RestClient.Builder b = builder.clone()
@@ -21,6 +26,7 @@ public class GitHubScmClient implements ScmClient {
             b.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.github().token());
         }
         this.rest = b.build();
+        this.github = properties.github();
     }
 
     private static final java.util.regex.Pattern REPOSITORY = java.util.regex.Pattern.compile("[\\w.-]+/[\\w.-]+");
@@ -67,5 +73,28 @@ public class GitHubScmClient implements ScmClient {
                 .retrieve()
                 .body(JsonNode.class);
         return created == null ? "" : created.path("html_url").asString();
+    }
+
+    @Override
+    public void checkout(String repository, String headSha, Path dir) {
+        repoPath(repository);
+        if (!headSha.matches("[0-9a-fA-F]{7,64}")) {
+            throw new IllegalArgumentException("잘못된 커밋: " + headSha);
+        }
+        try {
+            Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        String auth = github.token().isBlank() ? null : "Authorization: Basic " + Base64.getEncoder()
+                .encodeToString(("x-access-token:" + github.token()).getBytes(StandardCharsets.UTF_8));
+        GitCommand.run(dir, null, "init", "-q");
+        GitCommand.run(dir, auth, "fetch", "-q", "--depth", "1", github.cloneUrl() + "/" + repository + ".git", headSha);
+        GitCommand.run(dir, null, "checkout", "-q", "--force", "FETCH_HEAD");
+    }
+
+    @Override
+    public String pullRequestUrl(String repository, int prNumber) {
+        return github.cloneUrl() + "/" + repository + "/pull/" + prNumber;
     }
 }

@@ -1,0 +1,10 @@
+{
+  "title": "System.out 으로 로그",
+  "findings": [
+    {
+      "ruleId": "ERR-002",
+      "path": "src/main/java/com/example/shop/order/OrderServiceImpl.java",
+      "match": "System.out.println"
+    }
+  ]
+}

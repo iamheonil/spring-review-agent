@@ -14,10 +14,12 @@ import io.github.iamheonil.reviewagent.rules.Rule;
 public class FakeJudge implements StandardsJudge {
 
     public final AtomicInteger calls = new AtomicInteger();
+    public final List<String> models = java.util.Collections.synchronizedList(new ArrayList<>());
 
     @Override
-    public List<Finding> judge(FileDiff file, List<Rule> candidateRules) {
+    public List<Finding> judge(FileDiff file, List<Rule> candidateRules, String model) {
         calls.incrementAndGet();
+        models.add(String.valueOf(model));
         List<String> ids = candidateRules.stream().map(Rule::id).toList();
         List<Finding> findings = new ArrayList<>();
         for (DiffLine line : file.lines()) {

@@ -1,0 +1,21 @@
+diff --git a/src/main/java/com/example/shop/order/OrderEventPublisher.java b/src/main/java/com/example/shop/order/OrderEventPublisher.java
+new file mode 100644
+index 0000000..4872adc
+--- /dev/null
++++ b/src/main/java/com/example/shop/order/OrderEventPublisher.java
+@@ -0,0 +1,15 @@
++package com.example.shop.order;
++
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.stereotype.Component;
++
++@Component
++public class OrderEventPublisher {
++
++    @Autowired
++    private OrderMapper orderMapper;
++
++    public int publishedCount() {
++        return orderMapper.findAll(1000, 0).size();
++    }
++}

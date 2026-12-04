@@ -26,6 +26,15 @@ public class StepStore {
         this.jsonMapper = jsonMapper;
     }
 
+    public <T> Optional<T> load(long jobId, String step, Class<T> type) {
+        return jdbc.sql("SELECT output::text FROM review_step WHERE job_id = :jobId AND step = :step")
+                .param("jobId", jobId)
+                .param("step", step)
+                .query(String.class)
+                .optional()
+                .map(json -> jsonMapper.readValue(json, type));
+    }
+
     public <T> T run(long jobId, String step, Class<T> type, Supplier<T> action) {
         Optional<String> saved = jdbc.sql("SELECT output::text FROM review_step WHERE job_id = :jobId AND step = :step")
                 .param("jobId", jobId)

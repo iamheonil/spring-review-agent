@@ -1,0 +1,48 @@
+diff --git a/src/main/java/com/example/shop/order/OrderMapper.java b/src/main/java/com/example/shop/order/OrderMapper.java
+index 3294a44..64ef2fb 100644
+--- a/src/main/java/com/example/shop/order/OrderMapper.java
++++ b/src/main/java/com/example/shop/order/OrderMapper.java
+@@ -12,5 +12,5 @@ public interface OrderMapper {
+ 
+     Order findById(@Param("id") long id);
+ 
+-    List<Order> findAll(@Param("limit") int limit, @Param("offset") int offset);
++    List<Order> findAll(@Param("limit") int limit, @Param("offset") int offset, @Param("sort") String sort);
+ }
+diff --git a/src/main/java/com/example/shop/order/OrderServiceImpl.java b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+index 481fc61..6401b1f 100644
+--- a/src/main/java/com/example/shop/order/OrderServiceImpl.java
++++ b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+@@ -45,6 +45,6 @@ public class OrderServiceImpl implements OrderService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<Order> findAll(int page, int size) {
+-        return orderMapper.findAll(size, page * size);
++        return orderMapper.findAll(size, page * size, "id");
+     }
+ }
+diff --git a/src/main/resources/mapper/OrderMapper.xml b/src/main/resources/mapper/OrderMapper.xml
+index 2eb5583..f08d6a8 100644
+--- a/src/main/resources/mapper/OrderMapper.xml
++++ b/src/main/resources/mapper/OrderMapper.xml
+@@ -16,7 +16,7 @@
+     <select id="findAll" resultType="com.example.shop.order.Order">
+         SELECT id, product_code AS productCode, quantity, total_price AS totalPrice
+           FROM orders
+-         ORDER BY id DESC
++         ORDER BY ${sort} DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
+ </mapper>
+diff --git a/src/test/java/com/example/shop/order/OrderServiceImplTest.java b/src/test/java/com/example/shop/order/OrderServiceImplTest.java
+index acc77f2..45d0b3e 100644
+--- a/src/test/java/com/example/shop/order/OrderServiceImplTest.java
++++ b/src/test/java/com/example/shop/order/OrderServiceImplTest.java
+@@ -32,6 +32,6 @@ class OrderServiceImplTest {
+     @Test
+     void findAllConvertsPageToOffset() {
+         service.findAll(2, 20);
+-        verify(orderMapper).findAll(20, 40);
++        verify(orderMapper).findAll(20, 40, "id");
+     }
+ }

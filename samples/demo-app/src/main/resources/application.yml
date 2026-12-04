@@ -1,0 +1,6 @@
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+spring:
+  sql:
+    init:
+      mode: always

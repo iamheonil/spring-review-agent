@@ -1,6 +1,10 @@
 package io.github.iamheonil.reviewagent;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -9,15 +13,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import io.github.iamheonil.reviewagent.diff.UnifiedDiffParserTest;
 import io.github.iamheonil.reviewagent.job.NewReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.ReviewJobWorker;
 import io.github.iamheonil.reviewagent.review.ReviewPipeline;
-import io.github.iamheonil.reviewagent.scm.ScmClient;
-import io.github.iamheonil.reviewagent.review.StandardsJudge;
+import io.github.iamheonil.reviewagent.support.FakeFailureAnalyzer;
 import io.github.iamheonil.reviewagent.support.FakeJudge;
+import io.github.iamheonil.reviewagent.support.FakeTestRunner;
 import io.github.iamheonil.reviewagent.support.FakeScmClient;
 import io.github.iamheonil.reviewagent.support.HashingEmbeddingModel;
 import io.github.iamheonil.reviewagent.webhook.WebhookSignatureVerifier;
@@ -55,6 +58,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "review.worker.enabled=false",
         "review.top-k=13",
         "review.github.webhook-secret=test-secret",
+        "review.tests.mode=process",
+        "review.workspace-dir=build/test-workspaces",
         "spring.ai.model.embedding=none",
         "spring.ai.ollama.init.pull-model-strategy=never",
         "spring.ai.vectorstore.pgvector.dimensions=" + HashingEmbeddingModel.DIMENSIONS,
@@ -85,6 +90,18 @@ class ReviewFlowIntegrationTest {
         FakeJudge fakeJudge() {
             return new FakeJudge();
         }
+
+        @Bean
+        @Primary
+        FakeTestRunner fakeTestRunner() {
+            return new FakeTestRunner();
+        }
+
+        @Bean
+        @Primary
+        FakeFailureAnalyzer fakeFailureAnalyzer() {
+            return new FakeFailureAnalyzer();
+        }
     }
 
     @Autowired MockMvc mvc;
@@ -94,6 +111,8 @@ class ReviewFlowIntegrationTest {
     @Autowired FakeScmClient scm;
     @Autowired FakeJudge judge;
     @Autowired JdbcClient jdbc;
+    @Autowired FakeTestRunner testRunner;
+    @Autowired FakeFailureAnalyzer failureAnalyzer;
 
     ReviewJobWorker worker;
 
@@ -101,8 +120,13 @@ class ReviewFlowIntegrationTest {
     void setUp() {
         jdbc.sql("DELETE FROM review_job").update();
         scm.comments.clear();
-        scm.diff = UnifiedDiffParserTest.DIFF;
+        scm.diff = caseDiff("01-controller-calls-mapper");
+        scm.sourceDir = Path.of("samples/demo-app");
+        scm.checkouts.set(0);
         judge.calls.set(0);
+        testRunner.plannedFailures.clear();
+        testRunner.requested.clear();
+        failureAnalyzer.calls.set(0);
         worker = new ReviewJobWorker(jobs, pipeline, properties);
     }
 
@@ -139,22 +163,25 @@ class ReviewFlowIntegrationTest {
         assertThat(scm.comments).hasSize(1);
         String comment = scm.comments.getFirst();
         assertThat(comment)
-                .contains("OrderController.java:12` | CTRL-001")
-                .contains("OrderController.java:14` | ERR-002")
-                .contains("근거를 확인하지 못해 뺀 지적 2건")   // 파일 2개 × 지어낸 규칙 1건
-                .doesNotContain("FAKE-999");
+                .contains("OrderController.java:33` | CTRL-001")
+                .contains("근거를 확인하지 못해 뺀 지적 1건")   // 지어낸 규칙 FAKE-999
+                .doesNotContain("FAKE-999")
+                .contains("`GET /orders/{id} → OrderController#get`")
+                .contains("관련 테스트 없음");   // 컨트롤러를 참조하는 테스트가 샘플 앱에 없음
+        assertThat(testRunner.requested).isEmpty();
         assertThat(jdbc.sql("SELECT status FROM review_job").query(String.class).single()).isEqualTo("DONE");
     }
 
     @Test
     void 실패하면_끝난_단계는_건너뛰고_이어서_한다() {
+        scm.diff = caseDiff("10-discount-bug");
         jobs.enqueue(new NewReviewJob("acme/shop", 8, "1111111"));
         scm.failNextPublishes.set(1);
 
         ReviewJob first = jobs.claimNext().orElseThrow();
         assertThatThrownBy(() -> pipeline.run(first)).hasMessageContaining("503");
         int judgeCallsAfterFirst = judge.calls.get();
-        assertThat(judgeCallsAfterFirst).isEqualTo(2);
+        assertThat(judgeCallsAfterFirst).isEqualTo(1);
 
         jdbc.sql("UPDATE review_job SET status = 'QUEUED'").update();
         ReviewJob second = jobs.claimNext().orElseThrow();
@@ -162,7 +189,64 @@ class ReviewFlowIntegrationTest {
         pipeline.run(second);
 
         assertThat(judge.calls.get()).as("LLM 판정은 다시 하지 않는다").isEqualTo(judgeCallsAfterFirst);
+        assertThat(testRunner.requested).as("테스트도 다시 돌리지 않는다").hasSize(1);
         assertThat(scm.comments).hasSize(1);
+    }
+
+    @Test
+    void 테스트가_계속_실패하면_실패한_것만_다시_돌리고_원인을_분석한다() {
+        scm.diff = caseDiff("10-discount-bug");
+        String failure = "com.example.shop.order.PriceCalculatorTest#vip(): expected 18000 but was 17000";
+        testRunner.plannedFailures.addAll(List.of(List.of(failure), List.of(failure), List.of(failure)));
+        jobs.enqueue(new NewReviewJob("acme/shop", 10, "3333333"));
+
+        worker.poll();
+
+        assertThat(testRunner.requested).hasSize(3);   // 처음 1번 + 다시 2번
+        assertThat(testRunner.requested.getFirst())
+                .containsExactlyInAnyOrder("com.example.shop.order.PriceCalculatorTest", "com.example.shop.order.OrderServiceImplTest");
+        assertThat(testRunner.requested.get(1)).containsExactly("com.example.shop.order.PriceCalculatorTest");
+        assertThat(failureAnalyzer.calls.get()).isEqualTo(1);
+        assertThat(scm.comments.getFirst())
+                .contains("관련 테스트 **실패**")
+                .contains("실패한 테스트 다시 실행 2회")
+                .contains("**원인 분석**: 할인율 계산이 바뀌어")
+                .contains("PriceCalculator.java:16` 할인 비율 변경")
+                .contains("`POST /orders → OrderController#create → OrderServiceImpl#create → PriceCalculator#total → PriceCalculator#discount`");
+    }
+
+    @Test
+    void 다시_돌려서_통과하면_불안정_테스트로_표시하고_원인_분석은_안_한다() {
+        scm.diff = caseDiff("10-discount-bug");
+        testRunner.plannedFailures.add(List.of("com.example.shop.order.PriceCalculatorTest#vip(): timeout"));
+        jobs.enqueue(new NewReviewJob("acme/shop", 11, "4444444"));
+
+        worker.poll();
+
+        assertThat(testRunner.requested).hasSize(2);
+        assertThat(failureAnalyzer.calls.get()).isZero();
+        assertThat(scm.comments.getFirst()).contains("불안정한 테스트일 수 있어요: `com.example.shop.order.PriceCalculatorTest`");
+    }
+
+    @Test
+    void 코드를_못_받아도_표준_점검_결과는_올린다() {
+        scm.sourceDir = null;
+        jobs.enqueue(new NewReviewJob("acme/shop", 12, "5555555"));
+
+        worker.poll();
+
+        assertThat(scm.comments.getFirst())
+                .contains("CTRL-001")
+                .contains("코드를 받지 못해 분석하지 못했어요")
+                .contains("테스트 실행 오류");
+    }
+
+    private static String caseDiff(String caseId) {
+        try {
+            return Files.readString(Path.of("samples/cases", caseId, "change.diff"), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Test

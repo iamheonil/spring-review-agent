@@ -1,0 +1,10 @@
+{
+  "title": "로그에 비밀번호 출력",
+  "findings": [
+    {
+      "ruleId": "LOG-001",
+      "path": "src/main/java/com/example/shop/member/LoginService.java",
+      "match": "password={}"
+    }
+  ]
+}
