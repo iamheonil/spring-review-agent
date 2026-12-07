@@ -165,11 +165,88 @@ public class KeyPool {
         return new PooledChatModel(this);
     }
 
+    /** 키가 전부 분당 한도에 걸렸을 때 이만큼까지는 기다렸다 다시 보낸다. 이보다 길면(하루 한도 등) 바로 실패시킨다. */
+    static final Duration MAX_WAIT = Duration.ofSeconds(90);
+    /** 기다렸다 다시 보내는 최대 횟수 */
+    static final int MAX_WAIT_ROUNDS = 3;
+
+    /** 테스트에서 실제로 기다리지 않게 바꿔 끼운다. */
+    interface Sleeper {
+        void sleep(Duration d) throws InterruptedException;
+    }
+
+    private volatile Sleeper sleeper = d -> Thread.sleep(d.toMillis());
+
+    void sleeper(Sleeper s) {
+        this.sleeper = s;
+    }
+
     ChatResponse call(Prompt prompt) {
-        List<Entry> order = ordered(chain());
         String override = prompt.getOptions() == null ? null : prompt.getOptions().getModel();
+        for (int round = 0; ; round++) {
+            List<Entry> order = ordered(chain());
+            Duration wait = shortestRest(order);
+            if (wait != null) {
+                // 모든 키가 잠깐 쉬는 중: 바로 보내 봐야 또 한도에 걸리니 풀릴 때까지 기다린다
+                log.info("모든 키가 한도에 걸려 {}초 기다렸다 다시 보냅니다", wait.toSeconds());
+                pause(wait);
+                order = ordered(chain());
+            }
+            try {
+                return callOnce(prompt, order, override);
+            } catch (AllLimited limited) {
+                if (round + 1 >= MAX_WAIT_ROUNDS) {
+                    throw limited.failure;
+                }
+            }
+        }
+    }
+
+    /** 이번 줄의 키가 모두 짧게(MAX_WAIT 이하) 쉬는 중이면 가장 빨리 풀리는 데까지 남은 시간, 아니면 null */
+    private Duration shortestRest(List<Entry> order) {
+        Instant now = clock.instant();
+        Duration min = null;
+        for (Entry e : order) {
+            State st = states.get(e.ref());
+            if (st == null || st.cooldownUntil() == null || !st.cooldownUntil().isAfter(now)) {
+                return null;
+            }
+            boolean limitedKind = "RATE_LIMIT".equals(st.lastKind()) || "QUOTA".equals(st.lastKind());
+            Duration left = Duration.between(now, st.cooldownUntil());
+            if (!limitedKind || left.compareTo(MAX_WAIT) > 0) {
+                return null;
+            }
+            if (min == null || left.compareTo(min) < 0) {
+                min = left;
+            }
+        }
+        return min == null ? null : min.plusSeconds(1);
+    }
+
+    private void pause(Duration d) {
+        try {
+            sleeper.sleep(d);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("한도가 풀리길 기다리다 중단됨", ie);
+        }
+    }
+
+    /** 모든 키가 짧은 한도에 걸려 실패했다는 표시. failure 가 원래 던질 예외 */
+    private static final class AllLimited extends RuntimeException {
+        final RuntimeException failure;
+
+        AllLimited(RuntimeException failure) {
+            super(null, null, false, false);
+            this.failure = failure;
+        }
+    }
+
+    private ChatResponse callOnce(Prompt prompt, List<Entry> order, String override) {
         List<String> tried = new ArrayList<>();
         RuntimeException last = null;
+        boolean allShortLimit = true;
+        int limitedCount = 0;
         for (Entry e : order) {
             ChatModel model;
             try {
@@ -200,6 +277,11 @@ public class KeyPool {
                 }
                 log.warn("키 '{}' ({}) {}: {} → {}초 쉬고 다음 키로", e.label(), e.provider(), v.kind(), v.reason(),
                         v.cooldown().toSeconds());
+                if (limited && v.cooldown().compareTo(MAX_WAIT) <= 0) {
+                    limitedCount++;
+                } else {
+                    allShortLimit = false;
+                }
                 last = err;
                 tried.add(e.label() + ": " + v.kind() + " " + v.reason());
             }
@@ -207,10 +289,12 @@ public class KeyPool {
         if (last == null) {
             throw new IllegalStateException("쓸 수 있는 AI 키가 없습니다. 설정 화면에서 키를 넣어 주세요");
         }
-        if (tried.size() == 1) {
-            throw last;
+        RuntimeException failure = tried.size() == 1 ? last
+                : new IllegalStateException("모든 키가 실패했습니다: " + String.join(" / ", tried), last);
+        if (allShortLimit && limitedCount > 0) {
+            throw new AllLimited(failure);
         }
-        throw new IllegalStateException("모든 키가 실패했습니다: " + String.join(" / ", tried), last);
+        throw failure;
     }
 
     /** 쉬는 키는 뒤로 보낸다. 모두 쉬는 중이면 가장 빨리 풀리는 키부터 그래도 시도한다. */

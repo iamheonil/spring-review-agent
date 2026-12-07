@@ -55,7 +55,11 @@ class KeyPoolTest {
         repo = mock(AiKeyRepository.class);
         when(settings.preferEnv()).thenReturn(false);
         pool = new KeyPool(settings, repo, mock(JdbcClient.class, RETURNS_DEEP_STUBS), ChatModelRegistry::build, Clock.systemUTC());
+        pool.sleeper(sleeps::add);
     }
+
+    /** 실제로 기다리지 않고 기다리려던 시간만 모은다 */
+    final List<java.time.Duration> sleeps = new CopyOnWriteArrayList<>();
 
     @AfterEach
     void stop() {
@@ -76,7 +80,7 @@ class KeyPoolTest {
         String path = ex.getRequestURI().getPath();
         int status;
         String out;
-        if (key.contains("limited")) {
+        if (key.contains("limited") || (key.contains("flaky") && sleeps.isEmpty())) {
             status = 429;
             out = """
                     {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}""";
@@ -173,6 +177,18 @@ class KeyPoolTest {
                 .hasMessageContaining("모든 키가 실패했습니다")
                 .hasMessageContaining("기본 설정: RATE_LIMIT")
                 .hasMessageContaining("예비 1: RATE_LIMIT");
+        assertThat(sleeps).as("짧은 한도라 기다렸다 다시 보내 보고, 정해진 횟수 뒤 포기").hasSize(KeyPool.MAX_WAIT_ROUNDS - 1)
+                .allSatisfy(d -> assertThat(d).isLessThanOrEqualTo(KeyPool.MAX_WAIT.plusSeconds(1)));
+    }
+
+    @Test
+    void 모든_키가_분당_한도에_걸리면_풀릴_때까지_기다렸다_다시_보낸다() {
+        primary("sk-flaky");
+        pool();
+
+        assertThat(ask()).isEqualTo("sk-flaky");
+        assertThat(sleeps).hasSize(1);
+        assertThat(sleeps.getFirst()).isBetween(java.time.Duration.ofSeconds(1), KeyPool.MAX_WAIT.plusSeconds(1));
     }
 
     @Test
