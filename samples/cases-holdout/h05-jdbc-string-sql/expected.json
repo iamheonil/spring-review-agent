@@ -1,0 +1,10 @@
+{
+  "title": "JdbcTemplate 에 SQL 문자열 이어 붙이기 (상품)",
+  "findings": [
+    {
+      "ruleId": "SEC-001",
+      "path": "src/main/java/com/example/shop/product/ProductSearchRepository.java",
+      "match": "LIKE '%\" + keyword"
+    }
+  ]
+}

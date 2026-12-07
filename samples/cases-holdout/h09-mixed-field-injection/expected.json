@@ -1,0 +1,13 @@
+{
+  "title": "생성자 주입 클래스에 @Autowired 필드 추가 (상품)",
+  "findings": [
+    {
+      "ruleId": "DI-001",
+      "path": "src/main/java/com/example/shop/product/ProductServiceImpl.java",
+      "match": [
+        "@Autowired",
+        "private ReviewMapper reviewMapper;"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,395 @@
+diff --git a/src/main/java/com/example/shop/cart/CartItemController.java b/src/main/java/com/example/shop/cart/CartItemController.java
+index e23140a..0e951a9 100644
+--- a/src/main/java/com/example/shop/cart/CartItemController.java
++++ b/src/main/java/com/example/shop/cart/CartItemController.java
+@@ -26,6 +26,11 @@ public class CartItemController {
+         return CartItemResponse.from(cartItemService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return cartItemService.count();
++    }
++
+     @GetMapping("/{id}")
+     public CartItemResponse get(@PathVariable long id) {
+         return CartItemResponse.from(cartItemService.findById(id));
+diff --git a/src/main/java/com/example/shop/cart/CartItemMapper.java b/src/main/java/com/example/shop/cart/CartItemMapper.java
+index dd6eee6..226efc5 100644
+--- a/src/main/java/com/example/shop/cart/CartItemMapper.java
++++ b/src/main/java/com/example/shop/cart/CartItemMapper.java
+@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface CartItemMapper {
+ 
++    long countAll();
++
+     void insert(CartItem cartItem);
+ 
+     CartItem findById(@Param("id") long id);
+diff --git a/src/main/java/com/example/shop/cart/CartItemService.java b/src/main/java/com/example/shop/cart/CartItemService.java
+index 971bb49..33f946b 100644
+--- a/src/main/java/com/example/shop/cart/CartItemService.java
++++ b/src/main/java/com/example/shop/cart/CartItemService.java
+@@ -8,5 +8,7 @@ public interface CartItemService {
+ 
+     CartItem findById(long id);
+ 
++    long count();
++
+     List<CartItem> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+index cb4a400..899f07e 100644
+--- a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
++++ b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+@@ -30,6 +30,12 @@ public class CartItemServiceImpl implements CartItemService {
+         return cartItem;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return cartItemMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public CartItem findById(long id) {
+@@ -43,6 +49,7 @@ public class CartItemServiceImpl implements CartItemService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<CartItem> findAll(int page, int size) {
+-        return cartItemMapper.findAll(size, page * size);
++        int capped = Math.min(Math.max(size, 1), 100);
++        return cartItemMapper.findAll(capped, page * capped);
+     }
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponController.java b/src/main/java/com/example/shop/coupon/CouponController.java
+index 1ef2ef8..b37fe7d 100644
+--- a/src/main/java/com/example/shop/coupon/CouponController.java
++++ b/src/main/java/com/example/shop/coupon/CouponController.java
+@@ -26,6 +26,11 @@ public class CouponController {
+         return CouponResponse.from(couponService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return couponService.count();
++    }
++
+     @GetMapping("/{id}")
+     public CouponResponse get(@PathVariable long id) {
+         return CouponResponse.from(couponService.findById(id));
+diff --git a/src/main/java/com/example/shop/coupon/CouponMapper.java b/src/main/java/com/example/shop/coupon/CouponMapper.java
+index 6a396e7..54d9a0e 100644
+--- a/src/main/java/com/example/shop/coupon/CouponMapper.java
++++ b/src/main/java/com/example/shop/coupon/CouponMapper.java
+@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface CouponMapper {
+ 
++    long countAll();
++
+     void insert(Coupon coupon);
+ 
+     Coupon findById(@Param("id") long id);
+diff --git a/src/main/java/com/example/shop/coupon/CouponService.java b/src/main/java/com/example/shop/coupon/CouponService.java
+index 08a0bdb..353b7ea 100644
+--- a/src/main/java/com/example/shop/coupon/CouponService.java
++++ b/src/main/java/com/example/shop/coupon/CouponService.java
+@@ -8,5 +8,7 @@ public interface CouponService {
+ 
+     Coupon findById(long id);
+ 
++    long count();
++
+     List<Coupon> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+index 4ec4a53..4322d7b 100644
+--- a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
++++ b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+@@ -30,6 +30,12 @@ public class CouponServiceImpl implements CouponService {
+         return coupon;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return couponMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Coupon findById(long id) {
+@@ -43,6 +49,7 @@ public class CouponServiceImpl implements CouponService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<Coupon> findAll(int page, int size) {
+-        return couponMapper.findAll(size, page * size);
++        int capped = Math.min(Math.max(size, 1), 100);
++        return couponMapper.findAll(capped, page * capped);
+     }
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberController.java b/src/main/java/com/example/shop/member/MemberController.java
+index cc38498..64eaafc 100644
+--- a/src/main/java/com/example/shop/member/MemberController.java
++++ b/src/main/java/com/example/shop/member/MemberController.java
+@@ -26,6 +26,11 @@ public class MemberController {
+         return MemberResponse.from(memberService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return memberService.count();
++    }
++
+     @GetMapping("/{id}")
+     public MemberResponse get(@PathVariable long id) {
+         return MemberResponse.from(memberService.findById(id));
+diff --git a/src/main/java/com/example/shop/member/MemberMapper.java b/src/main/java/com/example/shop/member/MemberMapper.java
+index d4ed3b1..88eb4f5 100644
+--- a/src/main/java/com/example/shop/member/MemberMapper.java
++++ b/src/main/java/com/example/shop/member/MemberMapper.java
+@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface MemberMapper {
+ 
++    long countAll();
++
+     void insert(Member member);
+ 
+     Member findById(@Param("id") long id);
+diff --git a/src/main/java/com/example/shop/member/MemberService.java b/src/main/java/com/example/shop/member/MemberService.java
+index 90b1515..9f8a7e0 100644
+--- a/src/main/java/com/example/shop/member/MemberService.java
++++ b/src/main/java/com/example/shop/member/MemberService.java
+@@ -8,5 +8,7 @@ public interface MemberService {
+ 
+     Member findById(long id);
+ 
++    long count();
++
+     List<Member> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..cc4a90c 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -30,6 +30,12 @@ public class MemberServiceImpl implements MemberService {
+         return member;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return memberMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Member findById(long id) {
+@@ -43,6 +49,7 @@ public class MemberServiceImpl implements MemberService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<Member> findAll(int page, int size) {
+-        return memberMapper.findAll(size, page * size);
++        int capped = Math.min(Math.max(size, 1), 100);
++        return memberMapper.findAll(capped, page * capped);
+     }
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..7e8f238 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -26,6 +26,11 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return productService.count();
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));
+diff --git a/src/main/java/com/example/shop/product/ProductMapper.java b/src/main/java/com/example/shop/product/ProductMapper.java
+index ba04426..2b38206 100644
+--- a/src/main/java/com/example/shop/product/ProductMapper.java
++++ b/src/main/java/com/example/shop/product/ProductMapper.java
+@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface ProductMapper {
+ 
++    long countAll();
++
+     void insert(Product product);
+ 
+     Product findById(@Param("id") long id);
+diff --git a/src/main/java/com/example/shop/product/ProductService.java b/src/main/java/com/example/shop/product/ProductService.java
+index cf54012..4fc9e00 100644
+--- a/src/main/java/com/example/shop/product/ProductService.java
++++ b/src/main/java/com/example/shop/product/ProductService.java
+@@ -8,5 +8,7 @@ public interface ProductService {
+ 
+     Product findById(long id);
+ 
++    long count();
++
+     List<Product> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..7316195 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -31,6 +31,12 @@ public class ProductServiceImpl implements ProductService {
+         return product;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return productMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Product findById(long id) {
+@@ -44,6 +50,7 @@ public class ProductServiceImpl implements ProductService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<Product> findAll(int page, int size) {
+-        return productMapper.findAll(size, page * size);
++        int capped = Math.min(Math.max(size, 1), 100);
++        return productMapper.findAll(capped, page * capped);
+     }
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewController.java b/src/main/java/com/example/shop/review/ReviewController.java
+index ed13310..5c6fc47 100644
+--- a/src/main/java/com/example/shop/review/ReviewController.java
++++ b/src/main/java/com/example/shop/review/ReviewController.java
+@@ -26,6 +26,11 @@ public class ReviewController {
+         return ReviewResponse.from(reviewService.create(request));
+     }
+ 
++    @GetMapping("/count")
++    public long count() {
++        return reviewService.count();
++    }
++
+     @GetMapping("/{id}")
+     public ReviewResponse get(@PathVariable long id) {
+         return ReviewResponse.from(reviewService.findById(id));
+diff --git a/src/main/java/com/example/shop/review/ReviewMapper.java b/src/main/java/com/example/shop/review/ReviewMapper.java
+index c3bbb0c..9c798bb 100644
+--- a/src/main/java/com/example/shop/review/ReviewMapper.java
++++ b/src/main/java/com/example/shop/review/ReviewMapper.java
+@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface ReviewMapper {
+ 
++    long countAll();
++
+     void insert(Review review);
+ 
+     Review findById(@Param("id") long id);
+diff --git a/src/main/java/com/example/shop/review/ReviewService.java b/src/main/java/com/example/shop/review/ReviewService.java
+index f1a3af4..4a37c52 100644
+--- a/src/main/java/com/example/shop/review/ReviewService.java
++++ b/src/main/java/com/example/shop/review/ReviewService.java
+@@ -8,5 +8,7 @@ public interface ReviewService {
+ 
+     Review findById(long id);
+ 
++    long count();
++
+     List<Review> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewServiceImpl.java b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+index ffabe96..4620bbd 100644
+--- a/src/main/java/com/example/shop/review/ReviewServiceImpl.java
++++ b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+@@ -30,6 +30,12 @@ public class ReviewServiceImpl implements ReviewService {
+         return review;
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public long count() {
++        return reviewMapper.countAll();
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Review findById(long id) {
+@@ -43,6 +49,7 @@ public class ReviewServiceImpl implements ReviewService {
+     @Override
+     @Transactional(readOnly = true)
+     public List<Review> findAll(int page, int size) {
+-        return reviewMapper.findAll(size, page * size);
++        int capped = Math.min(Math.max(size, 1), 100);
++        return reviewMapper.findAll(capped, page * capped);
+     }
+ }
+diff --git a/src/main/resources/mapper/CartItemMapper.xml b/src/main/resources/mapper/CartItemMapper.xml
+index 822599c..2d69157 100644
+--- a/src/main/resources/mapper/CartItemMapper.xml
++++ b/src/main/resources/mapper/CartItemMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM cart_items
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/CouponMapper.xml b/src/main/resources/mapper/CouponMapper.xml
+index 2ef1dc0..a57f74a 100644
+--- a/src/main/resources/mapper/CouponMapper.xml
++++ b/src/main/resources/mapper/CouponMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM coupons
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/MemberMapper.xml b/src/main/resources/mapper/MemberMapper.xml
+index 1dd3a7b..97c21cf 100644
+--- a/src/main/resources/mapper/MemberMapper.xml
++++ b/src/main/resources/mapper/MemberMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM members
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/ProductMapper.xml b/src/main/resources/mapper/ProductMapper.xml
+index 8d76ab7..8338c5a 100644
+--- a/src/main/resources/mapper/ProductMapper.xml
++++ b/src/main/resources/mapper/ProductMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM products
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/ReviewMapper.xml b/src/main/resources/mapper/ReviewMapper.xml
+index 12b921b..29dfaa6 100644
+--- a/src/main/resources/mapper/ReviewMapper.xml
++++ b/src/main/resources/mapper/ReviewMapper.xml
+@@ -19,4 +19,7 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="countAll" resultType="long">
++        SELECT COUNT(id) FROM reviews
++    </select>
+ </mapper>

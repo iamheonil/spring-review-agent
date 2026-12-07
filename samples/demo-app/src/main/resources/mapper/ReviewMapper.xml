@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.shop.review.ReviewMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO reviews (product_code, rating, content)
+        VALUES (#{productCode}, #{rating}, #{content})
+    </insert>
+
+    <select id="findById" resultType="com.example.shop.review.Review">
+        SELECT id, product_code AS productCode, rating, content
+          FROM reviews
+         WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultType="com.example.shop.review.Review">
+        SELECT id, product_code AS productCode, rating, content
+          FROM reviews
+         ORDER BY id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

@@ -1,0 +1,27 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewMapper.java b/src/main/java/com/example/shop/review/ReviewMapper.java
+index c3bbb0c..13dbace 100644
+--- a/src/main/java/com/example/shop/review/ReviewMapper.java
++++ b/src/main/java/com/example/shop/review/ReviewMapper.java
+@@ -12,5 +12,7 @@ public interface ReviewMapper {
+ 
+     Review findById(@Param("id") long id);
+ 
++    List<Review> findByProduct(@Param("productCode") String productCode);
++
+     List<Review> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/resources/mapper/ReviewMapper.xml b/src/main/resources/mapper/ReviewMapper.xml
+index 12b921b..8ea7faa 100644
+--- a/src/main/resources/mapper/ReviewMapper.xml
++++ b/src/main/resources/mapper/ReviewMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findByProduct" resultType="com.example.shop.review.Review">
++        SELECT id, product_code AS productCode, rating, content
++          FROM reviews
++         WHERE product_code = #{productCode}
++         ORDER BY id DESC
++    </select>
+ </mapper>

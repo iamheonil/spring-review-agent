@@ -1,0 +1,72 @@
+diff --git a/src/main/java/com/example/shop/member/MemberController.java b/src/main/java/com/example/shop/member/MemberController.java
+index cc38498..02c14d3 100644
+--- a/src/main/java/com/example/shop/member/MemberController.java
++++ b/src/main/java/com/example/shop/member/MemberController.java
+@@ -26,6 +26,11 @@ public class MemberController {
+         return MemberResponse.from(memberService.create(request));
+     }
+ 
++    @GetMapping("/grade/{grade}")
++    public List<MemberResponse> byGrade(@PathVariable String grade) {
++        return memberService.findByGrade(grade).stream().map(MemberResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public MemberResponse get(@PathVariable long id) {
+         return MemberResponse.from(memberService.findById(id));
+diff --git a/src/main/java/com/example/shop/member/MemberMapper.java b/src/main/java/com/example/shop/member/MemberMapper.java
+index d4ed3b1..dc0ab94 100644
+--- a/src/main/java/com/example/shop/member/MemberMapper.java
++++ b/src/main/java/com/example/shop/member/MemberMapper.java
+@@ -12,5 +12,7 @@ public interface MemberMapper {
+ 
+     Member findById(@Param("id") long id);
+ 
++    List<Member> findByGrade(@Param("grade") String grade, @Param("limit") int limit);
++
+     List<Member> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberService.java b/src/main/java/com/example/shop/member/MemberService.java
+index 90b1515..e45af5f 100644
+--- a/src/main/java/com/example/shop/member/MemberService.java
++++ b/src/main/java/com/example/shop/member/MemberService.java
+@@ -9,4 +9,6 @@ public interface MemberService {
+     Member findById(long id);
+ 
+     List<Member> findAll(int page, int size);
++
++    List<Member> findByGrade(String grade);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..e370e15 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -45,4 +45,12 @@ public class MemberServiceImpl implements MemberService {
+     public List<Member> findAll(int page, int size) {
+         return memberMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Member> findByGrade(String grade) {
++        List<Member> members = memberMapper.findByGrade(grade, 100);
++        log.info("members by grade={} count={}", grade, members.size());
++        return members;
++    }
+ }
+diff --git a/src/main/resources/mapper/MemberMapper.xml b/src/main/resources/mapper/MemberMapper.xml
+index 1dd3a7b..768fb0b 100644
+--- a/src/main/resources/mapper/MemberMapper.xml
++++ b/src/main/resources/mapper/MemberMapper.xml
+@@ -19,4 +19,11 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findByGrade" resultType="com.example.shop.member.Member">
++        SELECT id, email, name, grade
++          FROM members
++         WHERE grade = #{grade}
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>

@@ -1,0 +1,6 @@
+{
+  "title": "쿠폰 최대 할인 상한 버그 (테스트 실패 유도)",
+  "findings": [],
+  "testsFail": true,
+  "suspect": "Math.max(byPercent"
+}

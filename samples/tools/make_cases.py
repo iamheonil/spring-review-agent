@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""demo-app 에 변경을 하나씩 가해 samples/cases/<id>/change.diff 를 만든다.
+"""demo-app 에 변경을 하나씩 가해 samples/<묶음>/<id>/change.diff 를 만든다.
+
+    python samples/tools/make_cases.py               # cases (처음 10개, 1·2회차 측정에 쓴 것)
+    python samples/tools/make_cases.py holdout large # cases-holdout, cases-large 만
+
+묶음
+  cases          처음 10개. 1회차 측정 뒤 이 케이스를 보고 고쳤으므로 개선 효과를 말할 때는 아래 holdout 으로 다시 잰다
+  cases-holdout  고칠 때 보지 않은 12개 (2026-12-07). 같은 규칙을 다른 모양·다른 도메인으로, 정상 변경 2개, 로직 버그 1개
+  cases-large    파일이 25개씩 바뀌는 큰 PR 3개. 많은 정상 변경 사이에서 위반 몇 개를 찾는지, 파일당 시간이 얼마인지
 
 expected.json
   findings : 있어야 하는 지적 [{ruleId, path, match}] (match(문자열 또는 문자열 목록)가 들어 있는 '추가된 줄'의 줄 번호와 맞춰 본다)
@@ -174,10 +182,330 @@ CASE_LIST = [
 ]
 
 
-def main():
-    if CASES.exists():
-        shutil.rmtree(CASES)
-    for case_id, title, fn in CASE_LIST:
+J = "src/main/java/com/example/shop"
+X = "src/main/resources/mapper"
+DOMAIN = {  # 패키지 → (클래스 접두어, 변수 이름, 테이블, SELECT 컬럼)
+    "product": ("Product", "product", "products", "id, code, name, price, stock"),
+    "member": ("Member", "member", "members", "id, email, name, grade"),
+    "coupon": ("Coupon", "coupon", "coupons", "id, code, percent, max_discount AS maxDiscount"),
+    "cart": ("CartItem", "cartItem", "cart_items", "id, member_id AS memberId, product_code AS productCode, quantity"),
+    "review": ("Review", "review", "reviews", "id, product_code AS productCode, rating, content"),
+}
+
+
+def files(w, pkg):
+    E, v, table, cols = DOMAIN[pkg]
+    d = w / J / pkg
+    return dict(E=E, v=v, table=table, cols=cols, ctrl=d / f"{E}Controller.java", svc=d / f"{E}Service.java",
+                impl=d / f"{E}ServiceImpl.java", mapper=d / f"{E}Mapper.java", xml=w / X / f"{E}Mapper.xml",
+                ctrl_p=f"{J}/{pkg}/{E}Controller.java", impl_p=f"{J}/{pkg}/{E}ServiceImpl.java",
+                xml_p=f"{X}/{E}Mapper.xml", mapper_p=f"{J}/{pkg}/{E}Mapper.java")
+
+
+# ── cases-holdout: 고칠 때 보지 않은 케이스 ─────────────────────────────────────
+
+def h01(w):  # 요청 본문 검증 빠짐
+    f = files(w, "member")
+    edit(f["ctrl"], "public MemberResponse create(@Valid @RequestBody MemberRequest request)",
+         "public MemberResponse create(@RequestBody MemberRequest request)")
+    return {"findings": [{"ruleId": "CTRL-002", "path": f["ctrl_p"], "match": "@RequestBody MemberRequest request"}]}
+
+
+def h02(w):  # 엔티티를 그대로 응답
+    f = files(w, "review")
+    edit(f["ctrl"], "    public ReviewResponse get(@PathVariable long id) {\n        return ReviewResponse.from(reviewService.findById(id));",
+         "    public Review get(@PathVariable long id) {\n        return reviewService.findById(id);")
+    return {"findings": [{"ruleId": "CTRL-003", "path": f["ctrl_p"], "match": "public Review get("}]}
+
+
+def h03(w):  # 컨트롤러에 트랜잭션
+    f = files(w, "coupon")
+    edit(f["ctrl"], "import org.springframework.web.bind.annotation.GetMapping;",
+         "import org.springframework.transaction.annotation.Transactional;\nimport org.springframework.web.bind.annotation.GetMapping;")
+    edit(f["ctrl"], "    @PostMapping\n", "    @PostMapping\n    @Transactional\n")
+    return {"findings": [{"ruleId": "SVC-001", "path": f["ctrl_p"], "match": "    @Transactional"}]}
+
+
+def h04(w):  # printStackTrace (예외는 다시 던지므로 ERR-001 은 아님)
+    f = files(w, "cart")
+    edit(f["impl"], "        CartItem cartItem = cartItemMapper.findById(id);\n",
+         "        CartItem cartItem;\n        try {\n            cartItem = cartItemMapper.findById(id);\n"
+         "        } catch (RuntimeException e) {\n            e.printStackTrace();\n            throw e;\n        }\n")
+    return {"findings": [{"ruleId": "ERR-002", "path": f["impl_p"], "match": "e.printStackTrace()"}]}
+
+
+def h05(w):  # JdbcTemplate 에 문자열로 SQL 이어 붙이기
+    write(w / J / "product/ProductSearchRepository.java", """package com.example.shop.product;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ProductSearchRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public ProductSearchRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public List<Map<String, Object>> searchByName(String keyword) {
+        return jdbcTemplate.queryForList("SELECT id, code, name FROM products WHERE name LIKE '%" + keyword + "%' LIMIT 50");
+    }
+}
+""")
+    return {"findings": [{"ruleId": "SEC-001", "path": f"{J}/product/ProductSearchRepository.java", "match": "LIKE '%\" + keyword"}]}
+
+
+def h06(w):  # 비밀번호를 코드에
+    f = files(w, "member")
+    edit(f["impl"], "    private final MemberMapper memberMapper;\n",
+         '    private static final String ADMIN_PASSWORD = "admin1234!";\n\n    private final MemberMapper memberMapper;\n')
+    edit(f["impl"], "    @Override\n    @Transactional(readOnly = true)\n    public List<Member> findAll",
+         "    public boolean isAdminPassword(String input) {\n        return ADMIN_PASSWORD.equals(input);\n    }\n\n"
+         "    @Override\n    @Transactional(readOnly = true)\n    public List<Member> findAll")
+    return {"findings": [{"ruleId": "SEC-002", "path": f["impl_p"], "match": 'ADMIN_PASSWORD = "'}]}
+
+
+def h07(w):  # 목록 조회에 건수 제한 없음
+    f = files(w, "review")
+    edit(f["xml"], "</mapper>",
+         '    <select id="findByProduct" resultType="com.example.shop.review.Review">\n'
+         "        SELECT id, product_code AS productCode, rating, content\n"
+         "          FROM reviews\n"
+         "         WHERE product_code = #{productCode}\n"
+         "         ORDER BY id DESC\n"
+         "    </select>\n</mapper>")
+    edit(f["mapper"], "    List<Review> findAll(",
+         '    List<Review> findByProduct(@Param("productCode") String productCode);\n\n    List<Review> findAll(')
+    return {"findings": [{"ruleId": "SQL-002", "path": f["xml_p"],
+                          "match": ['<select id="findByProduct"', "SELECT id, product_code AS productCode, rating, content",
+                                    "FROM reviews", "WHERE product_code = #{productCode}", "ORDER BY id DESC"]}]}
+
+
+def h08(w):  # 로그에 토큰
+    write(w / J / "member/SessionTokenIssuer.java", """package com.example.shop.member;
+
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class SessionTokenIssuer {
+
+    private static final Logger log = LoggerFactory.getLogger(SessionTokenIssuer.class);
+
+    public String issue(long memberId) {
+        String token = UUID.randomUUID().toString();
+        log.debug("issued session token={} member={}", token, memberId);
+        return token;
+    }
+}
+""")
+    return {"findings": [{"ruleId": "LOG-001", "path": f"{J}/member/SessionTokenIssuer.java", "match": "token={}"}]}
+
+
+def h09(w):  # 생성자 주입과 필드 주입이 섞임
+    f = files(w, "product")
+    edit(f["impl"], "import org.springframework.stereotype.Service;",
+         "import com.example.shop.review.ReviewMapper;\nimport org.springframework.beans.factory.annotation.Autowired;\n"
+         "import org.springframework.stereotype.Service;")
+    edit(f["impl"], "    private final ProductMapper productMapper;\n",
+         "    private final ProductMapper productMapper;\n\n    @Autowired\n    private ReviewMapper reviewMapper;\n")
+    return {"findings": [{"ruleId": "DI-001", "path": f["impl_p"],
+                          "match": ["@Autowired", "private ReviewMapper reviewMapper;"]}]}
+
+
+def h10(w):  # 정상: 재고 차감 기능 (4계층)
+    f = files(w, "product")
+    edit(f["xml"], "</mapper>",
+         '    <update id="decreaseStock">\n        UPDATE products SET stock = stock - #{quantity}\n'
+         "         WHERE code = #{code} AND stock >= #{quantity}\n    </update>\n</mapper>")
+    edit(f["mapper"], "    Product findById(",
+         '    int decreaseStock(@Param("code") String code, @Param("quantity") int quantity);\n\n    Product findById(')
+    edit(f["svc"], "    Product findById(long id);", "    Product findById(long id);\n\n    boolean decreaseStock(String code, int quantity);")
+    edit(f["impl"], "    @Override\n    @Transactional(readOnly = true)\n    public Product findById",
+         "    @Override\n    @Transactional\n    public boolean decreaseStock(String code, int quantity) {\n"
+         "        boolean done = productMapper.decreaseStock(code, quantity) == 1;\n"
+         '        log.info("stock decreased code={} quantity={} done={}", code, quantity, done);\n'
+         "        return done;\n    }\n\n"
+         "    @Override\n    @Transactional(readOnly = true)\n    public Product findById")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @PostMapping("/{code}/decrease")\n    public boolean decrease(@PathVariable String code, @RequestParam int quantity) {\n'
+         "        return productService.decreaseStock(code, quantity);\n    }\n\n"
+         '    @GetMapping("/{id}")')
+    return {"findings": []}
+
+
+def h11(w):  # 정상: 등급별 회원 목록 (건수 제한 있음)
+    f = files(w, "member")
+    edit(f["xml"], "</mapper>",
+         '    <select id="findByGrade" resultType="com.example.shop.member.Member">\n'
+         "        SELECT id, email, name, grade\n          FROM members\n         WHERE grade = #{grade}\n"
+         "         ORDER BY id DESC\n         LIMIT #{limit}\n    </select>\n</mapper>")
+    edit(f["mapper"], "    List<Member> findAll(",
+         '    List<Member> findByGrade(@Param("grade") String grade, @Param("limit") int limit);\n\n    List<Member> findAll(')
+    edit(f["svc"], "    List<Member> findAll(int page, int size);",
+         "    List<Member> findAll(int page, int size);\n\n    List<Member> findByGrade(String grade);")
+    edit(f["impl"], "        return memberMapper.findAll(size, page * size);\n    }\n",
+         "        return memberMapper.findAll(size, page * size);\n    }\n\n"
+         "    @Override\n    @Transactional(readOnly = true)\n    public List<Member> findByGrade(String grade) {\n"
+         "        List<Member> members = memberMapper.findByGrade(grade, 100);\n"
+         '        log.info("members by grade={} count={}", grade, members.size());\n'
+         "        return members;\n    }\n")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @GetMapping("/grade/{grade}")\n    public List<MemberResponse> byGrade(@PathVariable String grade) {\n'
+         "        return memberService.findByGrade(grade).stream().map(MemberResponse::from).toList();\n    }\n\n"
+         '    @GetMapping("/{id}")')
+    return {"findings": []}
+
+
+def h12(w):  # 로직 버그: 최대 할인 상한이 안 걸림 → CouponPolicyTest 실패
+    edit(w / J / "coupon/CouponPolicy.java", "return Math.min(byPercent, coupon.getMaxDiscount());",
+         "return Math.max(byPercent, coupon.getMaxDiscount());")
+    return {"findings": [], "testsFail": True, "suspect": "Math.max(byPercent"}
+
+
+# ── cases-large: 파일 25개짜리 PR ────────────────────────────────────────────
+
+def add_recent(w, pkg, select_cols=None, controller_uses_mapper=False, print_out=False):
+    """최근 목록 기능: Mapper·XML·Service·ServiceImpl·Controller 5개 파일."""
+    f = files(w, pkg)
+    E, v, table = f["E"], f["v"], f["table"]
+    edit(f["xml"], "</mapper>",
+         f'    <select id="findRecent" resultType="com.example.shop.{pkg}.{E}">\n'
+         f"        SELECT {select_cols or f['cols']}\n          FROM {table}\n         ORDER BY id DESC\n"
+         "         LIMIT #{limit}\n    </select>\n</mapper>")
+    edit(f["mapper"], f"    List<{E}> findAll(",
+         f'    List<{E}> findRecent(@Param("limit") int limit);\n\n    List<{E}> findAll(')
+    edit(f["svc"], f"    List<{E}> findAll(int page, int size);",
+         f"    List<{E}> findAll(int page, int size);\n\n    List<{E}> findRecent(int limit);")
+    body = (f'        System.out.println("recent {pkg} limit=" + limit);\n' if print_out
+            else f'        log.debug("recent {pkg} limit={{}}", limit);\n')
+    edit(f["impl"], f"        return {v}Mapper.findAll(size, page * size);\n    }}\n",
+         f"        return {v}Mapper.findAll(size, page * size);\n    }}\n\n"
+         f"    @Override\n    @Transactional(readOnly = true)\n    public List<{E}> findRecent(int limit) {{\n"
+         + body + f"        return {v}Mapper.findRecent(Math.min(limit, 50));\n    }}\n")
+    if controller_uses_mapper:
+        edit(f["ctrl"], f"    private final {E}Service {v}Service;\n",
+             f"    private final {E}Service {v}Service;\n    private final {E}Mapper {v}Mapper;\n")
+        edit(f["ctrl"], f"    public {E}Controller({E}Service {v}Service) {{\n        this.{v}Service = {v}Service;\n",
+             f"    public {E}Controller({E}Service {v}Service, {E}Mapper {v}Mapper) {{\n"
+             f"        this.{v}Service = {v}Service;\n        this.{v}Mapper = {v}Mapper;\n")
+        call = f"{v}Mapper.findRecent(limit)"
+    else:
+        call = f"{v}Service.findRecent(limit)"
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         f'    @GetMapping("/recent")\n    public List<{E}Response> recent(@RequestParam(defaultValue = "10") int limit) {{\n'
+         f"        return {call}.stream().map({E}Response::from).toList();\n    }}\n\n"
+         '    @GetMapping("/{id}")')
+    return f
+
+
+def l01(w):  # 다섯 도메인에 최근 목록 + 위반 3개
+    product = add_recent(w, "product", select_cols="*")
+    cart = add_recent(w, "cart", print_out=True)
+    review = add_recent(w, "review", controller_uses_mapper=True)
+    add_recent(w, "member")
+    add_recent(w, "coupon")
+    return {"findings": [
+        {"ruleId": "SQL-001", "path": product["xml_p"], "match": "SELECT *"},
+        {"ruleId": "ERR-002", "path": cart["impl_p"], "match": "System.out.println"},
+        {"ruleId": "CTRL-001", "path": review["ctrl_p"], "match": "reviewMapper.findRecent(limit)"},
+    ]}
+
+
+def add_delete(w, pkg, id_expr="#{id}", log_line=None, swallow=False):
+    """삭제 기능: Mapper·XML·Service·ServiceImpl·Controller 5개 파일."""
+    f = files(w, pkg)
+    E, v, table = f["E"], f["v"], f["table"]
+    edit(f["xml"], "</mapper>",
+         f'    <delete id="deleteById">\n        DELETE FROM {table}\n         WHERE id = {id_expr}\n    </delete>\n</mapper>')
+    edit(f["mapper"], f"    {E} findById(", f'    int deleteById(@Param("id") long id);\n\n    {E} findById(')
+    edit(f["svc"], f"    {E} findById(long id);", f"    {E} findById(long id);\n\n    void delete(long id);")
+    log_line = log_line or f'        log.info("{pkg} deleted id={{}}", id);\n'
+    if swallow:
+        core = (f"        try {{\n            {v}Mapper.deleteById(id);\n        }} catch (Exception e) {{\n        }}\n")
+    else:
+        core = f"        {v}Mapper.deleteById(id);\n"
+    edit(f["impl"], f"    @Override\n    @Transactional(readOnly = true)\n    public List<{E}> findAll",
+         f"    @Override\n    @Transactional\n    public void delete(long id) {{\n"
+         f"        {E} {v} = findById(id);\n" + core + log_line + "    }\n\n"
+         f"    @Override\n    @Transactional(readOnly = true)\n    public List<{E}> findAll")
+    edit(f["ctrl"], "import org.springframework.web.bind.annotation.GetMapping;",
+         "import org.springframework.web.bind.annotation.DeleteMapping;\nimport org.springframework.web.bind.annotation.GetMapping;")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         f'    @DeleteMapping("/{{id}}")\n    public void delete(@PathVariable long id) {{\n        {v}Service.delete(id);\n    }}\n\n'
+         '    @GetMapping("/{id}")')
+    return f
+
+
+def l02(w):  # 다섯 도메인에 삭제 + 위반 3개
+    product = add_delete(w, "product", id_expr="${id}")
+    member = add_delete(w, "member", log_line='        log.info("member deleted id={} email={}", id, member.getEmail());\n')
+    coupon = add_delete(w, "coupon", swallow=True)
+    add_delete(w, "cart")
+    add_delete(w, "review")
+    return {"findings": [
+        {"ruleId": "SEC-001", "path": product["xml_p"], "match": "${id}"},
+        {"ruleId": "LOG-001", "path": member["impl_p"], "match": "email={}"},
+        {"ruleId": "ERR-001", "path": coupon["impl_p"], "match": "catch (Exception e)"},
+    ]}
+
+
+def l03(w):  # 위반 없는 큰 변경: 다섯 도메인에 개수 조회 + 페이지 크기 상한
+    for pkg in DOMAIN:
+        f = files(w, pkg)
+        E, v, table = f["E"], f["v"], f["table"]
+        edit(f["xml"], "</mapper>",
+             f'    <select id="countAll" resultType="long">\n        SELECT COUNT(id) FROM {table}\n    </select>\n</mapper>')
+        edit(f["mapper"], f"    void insert(", "    long countAll();\n\n    void insert(")
+        edit(f["svc"], f"    {E} findById(long id);", f"    {E} findById(long id);\n\n    long count();")
+        edit(f["impl"], f"        return {v}Mapper.findAll(size, page * size);",
+             f"        int capped = Math.min(Math.max(size, 1), 100);\n        return {v}Mapper.findAll(capped, page * capped);")
+        edit(f["impl"], f"    @Override\n    @Transactional(readOnly = true)\n    public {E} findById",
+             f"    @Override\n    @Transactional(readOnly = true)\n    public long count() {{\n        return {v}Mapper.countAll();\n    }}\n\n"
+             f"    @Override\n    @Transactional(readOnly = true)\n    public {E} findById")
+        edit(f["ctrl"], '    @GetMapping("/{id}")',
+             f'    @GetMapping("/count")\n    public long count() {{\n        return {v}Service.count();\n    }}\n\n'
+             '    @GetMapping("/{id}")')
+    return {"findings": []}
+
+
+SETS = {
+    "cases": CASE_LIST,
+    "cases-holdout": [
+        ("h01-missing-valid", "요청 본문 @Valid 빠짐 (회원)", h01),
+        ("h02-entity-response", "컨트롤러가 엔티티를 그대로 응답 (리뷰)", h02),
+        ("h03-controller-transactional", "컨트롤러에 @Transactional (쿠폰)", h03),
+        ("h04-print-stack-trace", "printStackTrace 후 다시 던짐 (장바구니)", h04),
+        ("h05-jdbc-string-sql", "JdbcTemplate 에 SQL 문자열 이어 붙이기 (상품)", h05),
+        ("h06-hardcoded-password", "관리자 비밀번호 하드코딩 (회원)", h06),
+        ("h07-list-without-limit", "목록 조회에 건수 제한 없음 (리뷰)", h07),
+        ("h08-log-token", "로그에 세션 토큰 (회원)", h08),
+        ("h09-mixed-field-injection", "생성자 주입 클래스에 @Autowired 필드 추가 (상품)", h09),
+        ("h10-clean-stock", "위반 없는 정상 변경: 재고 차감 (4개 계층)", h10),
+        ("h11-clean-member-grade", "위반 없는 정상 변경: 등급별 회원 목록 (4개 계층)", h11),
+        ("h12-coupon-cap-bug", "쿠폰 최대 할인 상한 버그 (테스트 실패 유도)", h12),
+    ],
+    "cases-large": [
+        ("l01-recent-list-25-files", "5개 도메인에 최근 목록 추가 (파일 25개, 위반 3개)", l01),
+        ("l02-delete-25-files", "5개 도메인에 삭제 추가 (파일 25개, 위반 3개)", l02),
+        ("l03-clean-count-25-files", "5개 도메인에 개수 조회·페이지 상한 (파일 25개, 위반 없음)", l03),
+    ],
+}
+
+
+def build(set_name):
+    out_root = ROOT / set_name
+    if out_root.exists():
+        shutil.rmtree(out_root)
+    for case_id, title, fn in SETS[set_name]:
         with tempfile.TemporaryDirectory() as tmp:
             w = pathlib.Path(tmp) / "app"
             shutil.copytree(APP, w, ignore=shutil.ignore_patterns("build", ".gradle"))
@@ -188,12 +516,22 @@ def main():
             expected = fn(w)
             git("add", "-A")
             diff = git("diff", "--cached")
-        out = CASES / case_id
+            changed = len(git("diff", "--cached", "--name-only").split())
+        out = out_root / case_id
         out.mkdir(parents=True)
-        (out / "change.diff").write_text(diff, encoding="utf-8")
+        (out / "change.diff").write_text(diff, encoding="utf-8", newline="\n")
         expected = {"title": title, **expected}
         (out / "expected.json").write_text(json.dumps(expected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(case_id, len(diff.splitlines()), "lines")
+        print(set_name, case_id, f"파일 {changed}개", len(diff.splitlines()), "lines")
+
+
+def main():
+    names = {"main": "cases", "holdout": "cases-holdout", "large": "cases-large"}
+    wanted = [names.get(a, a) for a in sys.argv[1:]] or ["cases"]
+    for name in wanted:
+        if name not in SETS:
+            sys.exit(f"모르는 묶음: {name} (main | holdout | large)")
+        build(name)
 
 
 if __name__ == "__main__":

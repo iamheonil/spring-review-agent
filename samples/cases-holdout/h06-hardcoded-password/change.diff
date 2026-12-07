@@ -1,0 +1,24 @@
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..d4b97ee 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -12,6 +12,8 @@ public class MemberServiceImpl implements MemberService {
+ 
+     private static final Logger log = LoggerFactory.getLogger(MemberServiceImpl.class);
+ 
++    private static final String ADMIN_PASSWORD = "admin1234!";
++
+     private final MemberMapper memberMapper;
+ 
+     public MemberServiceImpl(MemberMapper memberMapper) {
+@@ -40,6 +42,10 @@ public class MemberServiceImpl implements MemberService {
+         return member;
+     }
+ 
++    public boolean isAdminPassword(String input) {
++        return ADMIN_PASSWORD.equals(input);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<Member> findAll(int page, int size) {

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.shop.product.ProductMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO products (code, name, price, stock)
+        VALUES (#{code}, #{name}, #{price}, #{stock})
+    </insert>
+
+    <select id="findById" resultType="com.example.shop.product.Product">
+        SELECT id, code, name, price, stock
+          FROM products
+         WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultType="com.example.shop.product.Product">
+        SELECT id, code, name, price, stock
+          FROM products
+         ORDER BY id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

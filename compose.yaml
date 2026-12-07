@@ -1,5 +1,6 @@
 # docker compose up -d            → DB + 로컬 모델(Ollama)만 띄운다
 # docker compose run --rm eval    → 샘플 PR 10개로 측정 (결과: eval-results/)
+# docker compose run --rm -e EVAL_CASES_DIR=samples/cases-holdout eval → 고칠 때 안 본 12개 (cases-large: 파일 25개짜리 3개)
 # docker compose --profile server up -d --build → 웹 화면 + 웹훅 서버 (http://localhost:8080, ADMIN_PASSWORD 로 로그인)
 # docker compose --profile server --profile agent up -d --build
 #   → GitHub → n8n(5678) → FastAPI(8000) → 큐 → LangGraph 워커 → Spring 도구 API 흐름으로 돈다.
@@ -58,6 +59,7 @@ services:
       # LangGraph 모드: 큐는 파이썬 워커가 꺼내고, Spring 은 도구 API(/internal/tools)만 맡는다
       REVIEW_WORKER_ENABLED: ${REVIEW_WORKER_ENABLED:-true}
       AGENT_TOKEN: ${AGENT_TOKEN:-}
+      EVAL_CASES_DIR: ${EVAL_CASES_DIR:-samples/cases}   # 화면 "정확도 측정"에 쓸 케이스 묶음
       DATA_DIR: /app/data
     ports:
       - "8080:8080"
@@ -93,6 +95,7 @@ services:
       HEAVY_MODEL: ${HEAVY_MODEL:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
       TESTS_MODE: ${TESTS_MODE:-process}   # 샘플 앱 테스트를 컨테이너 안에서 실행
+      EVAL_CASES_DIR: ${EVAL_CASES_DIR:-samples/cases}   # 케이스 묶음: samples/cases | samples/cases-holdout | samples/cases-large
       DATA_DIR: /app/data
     volumes:
       - ./rulesets:/app/rulesets:ro

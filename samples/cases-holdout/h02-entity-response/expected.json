@@ -1,0 +1,10 @@
+{
+  "title": "컨트롤러가 엔티티를 그대로 응답 (리뷰)",
+  "findings": [
+    {
+      "ruleId": "CTRL-003",
+      "path": "src/main/java/com/example/shop/review/ReviewController.java",
+      "match": "public Review get("
+    }
+  ]
+}

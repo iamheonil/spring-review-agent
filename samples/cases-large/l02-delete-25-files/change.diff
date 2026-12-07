@@ -1,0 +1,408 @@
+diff --git a/src/main/java/com/example/shop/cart/CartItemController.java b/src/main/java/com/example/shop/cart/CartItemController.java
+index e23140a..12dc762 100644
+--- a/src/main/java/com/example/shop/cart/CartItemController.java
++++ b/src/main/java/com/example/shop/cart/CartItemController.java
+@@ -3,6 +3,7 @@ package com.example.shop.cart;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.web.bind.annotation.DeleteMapping;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -26,6 +27,11 @@ public class CartItemController {
+         return CartItemResponse.from(cartItemService.create(request));
+     }
+ 
++    @DeleteMapping("/{id}")
++    public void delete(@PathVariable long id) {
++        cartItemService.delete(id);
++    }
++
+     @GetMapping("/{id}")
+     public CartItemResponse get(@PathVariable long id) {
+         return CartItemResponse.from(cartItemService.findById(id));
+diff --git a/src/main/java/com/example/shop/cart/CartItemMapper.java b/src/main/java/com/example/shop/cart/CartItemMapper.java
+index dd6eee6..b399428 100644
+--- a/src/main/java/com/example/shop/cart/CartItemMapper.java
++++ b/src/main/java/com/example/shop/cart/CartItemMapper.java
+@@ -10,6 +10,8 @@ public interface CartItemMapper {
+ 
+     void insert(CartItem cartItem);
+ 
++    int deleteById(@Param("id") long id);
++
+     CartItem findById(@Param("id") long id);
+ 
+     List<CartItem> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/cart/CartItemService.java b/src/main/java/com/example/shop/cart/CartItemService.java
+index 971bb49..9f9dedc 100644
+--- a/src/main/java/com/example/shop/cart/CartItemService.java
++++ b/src/main/java/com/example/shop/cart/CartItemService.java
+@@ -8,5 +8,7 @@ public interface CartItemService {
+ 
+     CartItem findById(long id);
+ 
++    void delete(long id);
++
+     List<CartItem> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+index cb4a400..0c7615c 100644
+--- a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
++++ b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+@@ -40,6 +40,14 @@ public class CartItemServiceImpl implements CartItemService {
+         return cartItem;
+     }
+ 
++    @Override
++    @Transactional
++    public void delete(long id) {
++        CartItem cartItem = findById(id);
++        cartItemMapper.deleteById(id);
++        log.info("cart deleted id={}", id);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<CartItem> findAll(int page, int size) {
+diff --git a/src/main/java/com/example/shop/coupon/CouponController.java b/src/main/java/com/example/shop/coupon/CouponController.java
+index 1ef2ef8..23889dd 100644
+--- a/src/main/java/com/example/shop/coupon/CouponController.java
++++ b/src/main/java/com/example/shop/coupon/CouponController.java
+@@ -3,6 +3,7 @@ package com.example.shop.coupon;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.web.bind.annotation.DeleteMapping;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -26,6 +27,11 @@ public class CouponController {
+         return CouponResponse.from(couponService.create(request));
+     }
+ 
++    @DeleteMapping("/{id}")
++    public void delete(@PathVariable long id) {
++        couponService.delete(id);
++    }
++
+     @GetMapping("/{id}")
+     public CouponResponse get(@PathVariable long id) {
+         return CouponResponse.from(couponService.findById(id));
+diff --git a/src/main/java/com/example/shop/coupon/CouponMapper.java b/src/main/java/com/example/shop/coupon/CouponMapper.java
+index 6a396e7..ea9cd26 100644
+--- a/src/main/java/com/example/shop/coupon/CouponMapper.java
++++ b/src/main/java/com/example/shop/coupon/CouponMapper.java
+@@ -10,6 +10,8 @@ public interface CouponMapper {
+ 
+     void insert(Coupon coupon);
+ 
++    int deleteById(@Param("id") long id);
++
+     Coupon findById(@Param("id") long id);
+ 
+     List<Coupon> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/coupon/CouponService.java b/src/main/java/com/example/shop/coupon/CouponService.java
+index 08a0bdb..87e49c6 100644
+--- a/src/main/java/com/example/shop/coupon/CouponService.java
++++ b/src/main/java/com/example/shop/coupon/CouponService.java
+@@ -8,5 +8,7 @@ public interface CouponService {
+ 
+     Coupon findById(long id);
+ 
++    void delete(long id);
++
+     List<Coupon> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+index 4ec4a53..27e7829 100644
+--- a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
++++ b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+@@ -40,6 +40,17 @@ public class CouponServiceImpl implements CouponService {
+         return coupon;
+     }
+ 
++    @Override
++    @Transactional
++    public void delete(long id) {
++        Coupon coupon = findById(id);
++        try {
++            couponMapper.deleteById(id);
++        } catch (Exception e) {
++        }
++        log.info("coupon deleted id={}", id);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<Coupon> findAll(int page, int size) {
+diff --git a/src/main/java/com/example/shop/member/MemberController.java b/src/main/java/com/example/shop/member/MemberController.java
+index cc38498..8c97426 100644
+--- a/src/main/java/com/example/shop/member/MemberController.java
++++ b/src/main/java/com/example/shop/member/MemberController.java
+@@ -3,6 +3,7 @@ package com.example.shop.member;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.web.bind.annotation.DeleteMapping;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -26,6 +27,11 @@ public class MemberController {
+         return MemberResponse.from(memberService.create(request));
+     }
+ 
++    @DeleteMapping("/{id}")
++    public void delete(@PathVariable long id) {
++        memberService.delete(id);
++    }
++
+     @GetMapping("/{id}")
+     public MemberResponse get(@PathVariable long id) {
+         return MemberResponse.from(memberService.findById(id));
+diff --git a/src/main/java/com/example/shop/member/MemberMapper.java b/src/main/java/com/example/shop/member/MemberMapper.java
+index d4ed3b1..80532c1 100644
+--- a/src/main/java/com/example/shop/member/MemberMapper.java
++++ b/src/main/java/com/example/shop/member/MemberMapper.java
+@@ -10,6 +10,8 @@ public interface MemberMapper {
+ 
+     void insert(Member member);
+ 
++    int deleteById(@Param("id") long id);
++
+     Member findById(@Param("id") long id);
+ 
+     List<Member> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/member/MemberService.java b/src/main/java/com/example/shop/member/MemberService.java
+index 90b1515..e2ee706 100644
+--- a/src/main/java/com/example/shop/member/MemberService.java
++++ b/src/main/java/com/example/shop/member/MemberService.java
+@@ -8,5 +8,7 @@ public interface MemberService {
+ 
+     Member findById(long id);
+ 
++    void delete(long id);
++
+     List<Member> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..8e935db 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -40,6 +40,14 @@ public class MemberServiceImpl implements MemberService {
+         return member;
+     }
+ 
++    @Override
++    @Transactional
++    public void delete(long id) {
++        Member member = findById(id);
++        memberMapper.deleteById(id);
++        log.info("member deleted id={} email={}", id, member.getEmail());
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<Member> findAll(int page, int size) {
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..a54260e 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -3,6 +3,7 @@ package com.example.shop.product;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.web.bind.annotation.DeleteMapping;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -26,6 +27,11 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @DeleteMapping("/{id}")
++    public void delete(@PathVariable long id) {
++        productService.delete(id);
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));
+diff --git a/src/main/java/com/example/shop/product/ProductMapper.java b/src/main/java/com/example/shop/product/ProductMapper.java
+index ba04426..22968b2 100644
+--- a/src/main/java/com/example/shop/product/ProductMapper.java
++++ b/src/main/java/com/example/shop/product/ProductMapper.java
+@@ -10,6 +10,8 @@ public interface ProductMapper {
+ 
+     void insert(Product product);
+ 
++    int deleteById(@Param("id") long id);
++
+     Product findById(@Param("id") long id);
+ 
+     List<Product> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/product/ProductService.java b/src/main/java/com/example/shop/product/ProductService.java
+index cf54012..dd6a386 100644
+--- a/src/main/java/com/example/shop/product/ProductService.java
++++ b/src/main/java/com/example/shop/product/ProductService.java
+@@ -8,5 +8,7 @@ public interface ProductService {
+ 
+     Product findById(long id);
+ 
++    void delete(long id);
++
+     List<Product> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..3a488b6 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -41,6 +41,14 @@ public class ProductServiceImpl implements ProductService {
+         return product;
+     }
+ 
++    @Override
++    @Transactional
++    public void delete(long id) {
++        Product product = findById(id);
++        productMapper.deleteById(id);
++        log.info("product deleted id={}", id);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<Product> findAll(int page, int size) {
+diff --git a/src/main/java/com/example/shop/review/ReviewController.java b/src/main/java/com/example/shop/review/ReviewController.java
+index ed13310..b8dd7c5 100644
+--- a/src/main/java/com/example/shop/review/ReviewController.java
++++ b/src/main/java/com/example/shop/review/ReviewController.java
+@@ -3,6 +3,7 @@ package com.example.shop.review;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.web.bind.annotation.DeleteMapping;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -26,6 +27,11 @@ public class ReviewController {
+         return ReviewResponse.from(reviewService.create(request));
+     }
+ 
++    @DeleteMapping("/{id}")
++    public void delete(@PathVariable long id) {
++        reviewService.delete(id);
++    }
++
+     @GetMapping("/{id}")
+     public ReviewResponse get(@PathVariable long id) {
+         return ReviewResponse.from(reviewService.findById(id));
+diff --git a/src/main/java/com/example/shop/review/ReviewMapper.java b/src/main/java/com/example/shop/review/ReviewMapper.java
+index c3bbb0c..0e706d3 100644
+--- a/src/main/java/com/example/shop/review/ReviewMapper.java
++++ b/src/main/java/com/example/shop/review/ReviewMapper.java
+@@ -10,6 +10,8 @@ public interface ReviewMapper {
+ 
+     void insert(Review review);
+ 
++    int deleteById(@Param("id") long id);
++
+     Review findById(@Param("id") long id);
+ 
+     List<Review> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/review/ReviewService.java b/src/main/java/com/example/shop/review/ReviewService.java
+index f1a3af4..01ebeb8 100644
+--- a/src/main/java/com/example/shop/review/ReviewService.java
++++ b/src/main/java/com/example/shop/review/ReviewService.java
+@@ -8,5 +8,7 @@ public interface ReviewService {
+ 
+     Review findById(long id);
+ 
++    void delete(long id);
++
+     List<Review> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewServiceImpl.java b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+index ffabe96..f7a8b01 100644
+--- a/src/main/java/com/example/shop/review/ReviewServiceImpl.java
++++ b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+@@ -40,6 +40,14 @@ public class ReviewServiceImpl implements ReviewService {
+         return review;
+     }
+ 
++    @Override
++    @Transactional
++    public void delete(long id) {
++        Review review = findById(id);
++        reviewMapper.deleteById(id);
++        log.info("review deleted id={}", id);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public List<Review> findAll(int page, int size) {
+diff --git a/src/main/resources/mapper/CartItemMapper.xml b/src/main/resources/mapper/CartItemMapper.xml
+index 822599c..9e9cc53 100644
+--- a/src/main/resources/mapper/CartItemMapper.xml
++++ b/src/main/resources/mapper/CartItemMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <delete id="deleteById">
++        DELETE FROM cart_items
++         WHERE id = #{id}
++    </delete>
+ </mapper>
+diff --git a/src/main/resources/mapper/CouponMapper.xml b/src/main/resources/mapper/CouponMapper.xml
+index 2ef1dc0..b673f23 100644
+--- a/src/main/resources/mapper/CouponMapper.xml
++++ b/src/main/resources/mapper/CouponMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <delete id="deleteById">
++        DELETE FROM coupons
++         WHERE id = #{id}
++    </delete>
+ </mapper>
+diff --git a/src/main/resources/mapper/MemberMapper.xml b/src/main/resources/mapper/MemberMapper.xml
+index 1dd3a7b..147b5f8 100644
+--- a/src/main/resources/mapper/MemberMapper.xml
++++ b/src/main/resources/mapper/MemberMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <delete id="deleteById">
++        DELETE FROM members
++         WHERE id = #{id}
++    </delete>
+ </mapper>
+diff --git a/src/main/resources/mapper/ProductMapper.xml b/src/main/resources/mapper/ProductMapper.xml
+index 8d76ab7..49f1725 100644
+--- a/src/main/resources/mapper/ProductMapper.xml
++++ b/src/main/resources/mapper/ProductMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <delete id="deleteById">
++        DELETE FROM products
++         WHERE id = ${id}
++    </delete>
+ </mapper>
+diff --git a/src/main/resources/mapper/ReviewMapper.xml b/src/main/resources/mapper/ReviewMapper.xml
+index 12b921b..2a42d2e 100644
+--- a/src/main/resources/mapper/ReviewMapper.xml
++++ b/src/main/resources/mapper/ReviewMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <delete id="deleteById">
++        DELETE FROM reviews
++         WHERE id = #{id}
++    </delete>
+ </mapper>

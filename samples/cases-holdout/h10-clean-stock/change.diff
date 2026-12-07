@@ -1,0 +1,73 @@
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..de409da 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -26,6 +26,11 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @PostMapping("/{code}/decrease")
++    public boolean decrease(@PathVariable String code, @RequestParam int quantity) {
++        return productService.decreaseStock(code, quantity);
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));
+diff --git a/src/main/java/com/example/shop/product/ProductMapper.java b/src/main/java/com/example/shop/product/ProductMapper.java
+index ba04426..5eef8ad 100644
+--- a/src/main/java/com/example/shop/product/ProductMapper.java
++++ b/src/main/java/com/example/shop/product/ProductMapper.java
+@@ -10,6 +10,8 @@ public interface ProductMapper {
+ 
+     void insert(Product product);
+ 
++    int decreaseStock(@Param("code") String code, @Param("quantity") int quantity);
++
+     Product findById(@Param("id") long id);
+ 
+     List<Product> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/product/ProductService.java b/src/main/java/com/example/shop/product/ProductService.java
+index cf54012..18858fc 100644
+--- a/src/main/java/com/example/shop/product/ProductService.java
++++ b/src/main/java/com/example/shop/product/ProductService.java
+@@ -8,5 +8,7 @@ public interface ProductService {
+ 
+     Product findById(long id);
+ 
++    boolean decreaseStock(String code, int quantity);
++
+     List<Product> findAll(int page, int size);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..0b6fb2d 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -31,6 +31,14 @@ public class ProductServiceImpl implements ProductService {
+         return product;
+     }
+ 
++    @Override
++    @Transactional
++    public boolean decreaseStock(String code, int quantity) {
++        boolean done = productMapper.decreaseStock(code, quantity) == 1;
++        log.info("stock decreased code={} quantity={} done={}", code, quantity, done);
++        return done;
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public Product findById(long id) {
+diff --git a/src/main/resources/mapper/ProductMapper.xml b/src/main/resources/mapper/ProductMapper.xml
+index 8d76ab7..b0a7e54 100644
+--- a/src/main/resources/mapper/ProductMapper.xml
++++ b/src/main/resources/mapper/ProductMapper.xml
+@@ -19,4 +19,8 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <update id="decreaseStock">
++        UPDATE products SET stock = stock - #{quantity}
++         WHERE code = #{code} AND stock >= #{quantity}
++    </update>
+ </mapper>

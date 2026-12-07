@@ -122,6 +122,32 @@ docker compose run --rm eval
 Remove-Item Env:CHAT_MODEL
 ```
 
+### 케이스를 늘려서 재기 (처음 보는 케이스 · 큰 PR)
+
+처음 10개(`samples/cases`)는 1회차 결과를 보고 고칠 때 본 케이스라, 개선 효과를 말하려면 **고칠 때 안 본 케이스**로 다시 재야 합니다.
+그리고 파일이 많은 PR 에서도 버티는지 보려고 큰 PR 묶음을 따로 만들었습니다.
+
+| 묶음 | 케이스 | 바뀐 파일 | 무엇을 보나 | CPU 예상 시간 |
+|---|---|---|---|---|
+| `samples/cases` | 10 | 18 | 1·2회차와 같은 조건 (비교용) | 약 30분 |
+| `samples/cases-holdout` | 12 | 21 | 고칠 때 안 본 위반 9개 + 정상 변경 2개 + 로직 버그 1개 | 약 35분 |
+| `samples/cases-large` | 3 | 75 | 파일 25개짜리 PR 3개. 정상 변경 사이에 숨은 위반 6개, 위반 없는 큰 PR 1개 | 약 2시간 |
+
+(예상 시간은 2회차 실측 1,722초 ÷ 18파일 ≈ 파일당 96초로 어림잡은 값입니다)
+
+코드를 새로 받은 뒤 한 번은 `--build` 를 붙입니다.
+
+```powershell
+git pull
+docker compose run --rm --build -e EVAL_CASES_DIR=samples/cases-holdout eval   # 고칠 때 안 본 12개
+docker compose run --rm -e EVAL_CASES_DIR=samples/cases-large eval             # 큰 PR 3개 (오래 걸림)
+```
+
+- 결과 파일 맨 위 "케이스 묶음" 줄에 어떤 묶음으로 쟀는지 찍힙니다. "파일당 평균" 시간도 같이 나옵니다.
+- 큰 PR 은 오래 걸리니 holdout 부터 돌리고, large 는 다른 일 하는 동안 돌리면 됩니다.
+- 화면의 "정확도 측정" 탭으로 재고 싶으면 서버를 띄울 때 `EVAL_CASES_DIR` 을 같이 줍니다.
+- 케이스는 `python samples/tools/make_cases.py holdout large` 로 다시 만들 수 있습니다 (샘플 앱 도메인은 `make_domains.py`).
+
 ## 6. 결과 보내기
 
 `eval-results\` 안의 `.md` 파일을 그대로 보내 주면 됩니다. 여러 번 돌렸으면 전부 보내도 됩니다.

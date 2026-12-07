@@ -1,0 +1,10 @@
+{
+  "title": "컨트롤러에 @Transactional (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "SVC-001",
+      "path": "src/main/java/com/example/shop/coupon/CouponController.java",
+      "match": "    @Transactional"
+    }
+  ]
+}

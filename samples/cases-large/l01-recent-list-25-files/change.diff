@@ -1,0 +1,363 @@
+diff --git a/src/main/java/com/example/shop/cart/CartItemController.java b/src/main/java/com/example/shop/cart/CartItemController.java
+index e23140a..d9a9448 100644
+--- a/src/main/java/com/example/shop/cart/CartItemController.java
++++ b/src/main/java/com/example/shop/cart/CartItemController.java
+@@ -26,6 +26,11 @@ public class CartItemController {
+         return CartItemResponse.from(cartItemService.create(request));
+     }
+ 
++    @GetMapping("/recent")
++    public List<CartItemResponse> recent(@RequestParam(defaultValue = "10") int limit) {
++        return cartItemService.findRecent(limit).stream().map(CartItemResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public CartItemResponse get(@PathVariable long id) {
+         return CartItemResponse.from(cartItemService.findById(id));
+diff --git a/src/main/java/com/example/shop/cart/CartItemMapper.java b/src/main/java/com/example/shop/cart/CartItemMapper.java
+index dd6eee6..6c1bc08 100644
+--- a/src/main/java/com/example/shop/cart/CartItemMapper.java
++++ b/src/main/java/com/example/shop/cart/CartItemMapper.java
+@@ -12,5 +12,7 @@ public interface CartItemMapper {
+ 
+     CartItem findById(@Param("id") long id);
+ 
++    List<CartItem> findRecent(@Param("limit") int limit);
++
+     List<CartItem> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/cart/CartItemService.java b/src/main/java/com/example/shop/cart/CartItemService.java
+index 971bb49..fde2552 100644
+--- a/src/main/java/com/example/shop/cart/CartItemService.java
++++ b/src/main/java/com/example/shop/cart/CartItemService.java
+@@ -9,4 +9,6 @@ public interface CartItemService {
+     CartItem findById(long id);
+ 
+     List<CartItem> findAll(int page, int size);
++
++    List<CartItem> findRecent(int limit);
+ }
+diff --git a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+index cb4a400..87aa5c0 100644
+--- a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
++++ b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+@@ -45,4 +45,11 @@ public class CartItemServiceImpl implements CartItemService {
+     public List<CartItem> findAll(int page, int size) {
+         return cartItemMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<CartItem> findRecent(int limit) {
++        System.out.println("recent cart limit=" + limit);
++        return cartItemMapper.findRecent(Math.min(limit, 50));
++    }
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponController.java b/src/main/java/com/example/shop/coupon/CouponController.java
+index 1ef2ef8..98a2152 100644
+--- a/src/main/java/com/example/shop/coupon/CouponController.java
++++ b/src/main/java/com/example/shop/coupon/CouponController.java
+@@ -26,6 +26,11 @@ public class CouponController {
+         return CouponResponse.from(couponService.create(request));
+     }
+ 
++    @GetMapping("/recent")
++    public List<CouponResponse> recent(@RequestParam(defaultValue = "10") int limit) {
++        return couponService.findRecent(limit).stream().map(CouponResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public CouponResponse get(@PathVariable long id) {
+         return CouponResponse.from(couponService.findById(id));
+diff --git a/src/main/java/com/example/shop/coupon/CouponMapper.java b/src/main/java/com/example/shop/coupon/CouponMapper.java
+index 6a396e7..075df21 100644
+--- a/src/main/java/com/example/shop/coupon/CouponMapper.java
++++ b/src/main/java/com/example/shop/coupon/CouponMapper.java
+@@ -12,5 +12,7 @@ public interface CouponMapper {
+ 
+     Coupon findById(@Param("id") long id);
+ 
++    List<Coupon> findRecent(@Param("limit") int limit);
++
+     List<Coupon> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponService.java b/src/main/java/com/example/shop/coupon/CouponService.java
+index 08a0bdb..9ffca87 100644
+--- a/src/main/java/com/example/shop/coupon/CouponService.java
++++ b/src/main/java/com/example/shop/coupon/CouponService.java
+@@ -9,4 +9,6 @@ public interface CouponService {
+     Coupon findById(long id);
+ 
+     List<Coupon> findAll(int page, int size);
++
++    List<Coupon> findRecent(int limit);
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+index 4ec4a53..bd0319b 100644
+--- a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
++++ b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+@@ -45,4 +45,11 @@ public class CouponServiceImpl implements CouponService {
+     public List<Coupon> findAll(int page, int size) {
+         return couponMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Coupon> findRecent(int limit) {
++        log.debug("recent coupon limit={}", limit);
++        return couponMapper.findRecent(Math.min(limit, 50));
++    }
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberController.java b/src/main/java/com/example/shop/member/MemberController.java
+index cc38498..3847993 100644
+--- a/src/main/java/com/example/shop/member/MemberController.java
++++ b/src/main/java/com/example/shop/member/MemberController.java
+@@ -26,6 +26,11 @@ public class MemberController {
+         return MemberResponse.from(memberService.create(request));
+     }
+ 
++    @GetMapping("/recent")
++    public List<MemberResponse> recent(@RequestParam(defaultValue = "10") int limit) {
++        return memberService.findRecent(limit).stream().map(MemberResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public MemberResponse get(@PathVariable long id) {
+         return MemberResponse.from(memberService.findById(id));
+diff --git a/src/main/java/com/example/shop/member/MemberMapper.java b/src/main/java/com/example/shop/member/MemberMapper.java
+index d4ed3b1..4b29afa 100644
+--- a/src/main/java/com/example/shop/member/MemberMapper.java
++++ b/src/main/java/com/example/shop/member/MemberMapper.java
+@@ -12,5 +12,7 @@ public interface MemberMapper {
+ 
+     Member findById(@Param("id") long id);
+ 
++    List<Member> findRecent(@Param("limit") int limit);
++
+     List<Member> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberService.java b/src/main/java/com/example/shop/member/MemberService.java
+index 90b1515..c2d266b 100644
+--- a/src/main/java/com/example/shop/member/MemberService.java
++++ b/src/main/java/com/example/shop/member/MemberService.java
+@@ -9,4 +9,6 @@ public interface MemberService {
+     Member findById(long id);
+ 
+     List<Member> findAll(int page, int size);
++
++    List<Member> findRecent(int limit);
+ }
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..fe149bc 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -45,4 +45,11 @@ public class MemberServiceImpl implements MemberService {
+     public List<Member> findAll(int page, int size) {
+         return memberMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Member> findRecent(int limit) {
++        log.debug("recent member limit={}", limit);
++        return memberMapper.findRecent(Math.min(limit, 50));
++    }
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..8a628a3 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -26,6 +26,11 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @GetMapping("/recent")
++    public List<ProductResponse> recent(@RequestParam(defaultValue = "10") int limit) {
++        return productService.findRecent(limit).stream().map(ProductResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));
+diff --git a/src/main/java/com/example/shop/product/ProductMapper.java b/src/main/java/com/example/shop/product/ProductMapper.java
+index ba04426..8676c1d 100644
+--- a/src/main/java/com/example/shop/product/ProductMapper.java
++++ b/src/main/java/com/example/shop/product/ProductMapper.java
+@@ -12,5 +12,7 @@ public interface ProductMapper {
+ 
+     Product findById(@Param("id") long id);
+ 
++    List<Product> findRecent(@Param("limit") int limit);
++
+     List<Product> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductService.java b/src/main/java/com/example/shop/product/ProductService.java
+index cf54012..7e37194 100644
+--- a/src/main/java/com/example/shop/product/ProductService.java
++++ b/src/main/java/com/example/shop/product/ProductService.java
+@@ -9,4 +9,6 @@ public interface ProductService {
+     Product findById(long id);
+ 
+     List<Product> findAll(int page, int size);
++
++    List<Product> findRecent(int limit);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..9dcacd0 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -46,4 +46,11 @@ public class ProductServiceImpl implements ProductService {
+     public List<Product> findAll(int page, int size) {
+         return productMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Product> findRecent(int limit) {
++        log.debug("recent product limit={}", limit);
++        return productMapper.findRecent(Math.min(limit, 50));
++    }
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewController.java b/src/main/java/com/example/shop/review/ReviewController.java
+index ed13310..3a1769e 100644
+--- a/src/main/java/com/example/shop/review/ReviewController.java
++++ b/src/main/java/com/example/shop/review/ReviewController.java
+@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
+ public class ReviewController {
+ 
+     private final ReviewService reviewService;
++    private final ReviewMapper reviewMapper;
+ 
+-    public ReviewController(ReviewService reviewService) {
++    public ReviewController(ReviewService reviewService, ReviewMapper reviewMapper) {
+         this.reviewService = reviewService;
++        this.reviewMapper = reviewMapper;
+     }
+ 
+     @PostMapping
+@@ -26,6 +28,11 @@ public class ReviewController {
+         return ReviewResponse.from(reviewService.create(request));
+     }
+ 
++    @GetMapping("/recent")
++    public List<ReviewResponse> recent(@RequestParam(defaultValue = "10") int limit) {
++        return reviewMapper.findRecent(limit).stream().map(ReviewResponse::from).toList();
++    }
++
+     @GetMapping("/{id}")
+     public ReviewResponse get(@PathVariable long id) {
+         return ReviewResponse.from(reviewService.findById(id));
+diff --git a/src/main/java/com/example/shop/review/ReviewMapper.java b/src/main/java/com/example/shop/review/ReviewMapper.java
+index c3bbb0c..bc52b60 100644
+--- a/src/main/java/com/example/shop/review/ReviewMapper.java
++++ b/src/main/java/com/example/shop/review/ReviewMapper.java
+@@ -12,5 +12,7 @@ public interface ReviewMapper {
+ 
+     Review findById(@Param("id") long id);
+ 
++    List<Review> findRecent(@Param("limit") int limit);
++
+     List<Review> findAll(@Param("limit") int limit, @Param("offset") int offset);
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewService.java b/src/main/java/com/example/shop/review/ReviewService.java
+index f1a3af4..15a9e60 100644
+--- a/src/main/java/com/example/shop/review/ReviewService.java
++++ b/src/main/java/com/example/shop/review/ReviewService.java
+@@ -9,4 +9,6 @@ public interface ReviewService {
+     Review findById(long id);
+ 
+     List<Review> findAll(int page, int size);
++
++    List<Review> findRecent(int limit);
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewServiceImpl.java b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+index ffabe96..850b356 100644
+--- a/src/main/java/com/example/shop/review/ReviewServiceImpl.java
++++ b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+@@ -45,4 +45,11 @@ public class ReviewServiceImpl implements ReviewService {
+     public List<Review> findAll(int page, int size) {
+         return reviewMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Review> findRecent(int limit) {
++        log.debug("recent review limit={}", limit);
++        return reviewMapper.findRecent(Math.min(limit, 50));
++    }
+ }
+diff --git a/src/main/resources/mapper/CartItemMapper.xml b/src/main/resources/mapper/CartItemMapper.xml
+index 822599c..29a8d12 100644
+--- a/src/main/resources/mapper/CartItemMapper.xml
++++ b/src/main/resources/mapper/CartItemMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findRecent" resultType="com.example.shop.cart.CartItem">
++        SELECT id, member_id AS memberId, product_code AS productCode, quantity
++          FROM cart_items
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/CouponMapper.xml b/src/main/resources/mapper/CouponMapper.xml
+index 2ef1dc0..861e506 100644
+--- a/src/main/resources/mapper/CouponMapper.xml
++++ b/src/main/resources/mapper/CouponMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findRecent" resultType="com.example.shop.coupon.Coupon">
++        SELECT id, code, percent, max_discount AS maxDiscount
++          FROM coupons
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/MemberMapper.xml b/src/main/resources/mapper/MemberMapper.xml
+index 1dd3a7b..e6a7e44 100644
+--- a/src/main/resources/mapper/MemberMapper.xml
++++ b/src/main/resources/mapper/MemberMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findRecent" resultType="com.example.shop.member.Member">
++        SELECT id, email, name, grade
++          FROM members
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/ProductMapper.xml b/src/main/resources/mapper/ProductMapper.xml
+index 8d76ab7..284ed51 100644
+--- a/src/main/resources/mapper/ProductMapper.xml
++++ b/src/main/resources/mapper/ProductMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findRecent" resultType="com.example.shop.product.Product">
++        SELECT *
++          FROM products
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>
+diff --git a/src/main/resources/mapper/ReviewMapper.xml b/src/main/resources/mapper/ReviewMapper.xml
+index 12b921b..a1c12ba 100644
+--- a/src/main/resources/mapper/ReviewMapper.xml
++++ b/src/main/resources/mapper/ReviewMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findRecent" resultType="com.example.shop.review.Review">
++        SELECT id, product_code AS productCode, rating, content
++          FROM reviews
++         ORDER BY id DESC
++         LIMIT #{limit}
++    </select>
+ </mapper>

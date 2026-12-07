@@ -1,0 +1,25 @@
+diff --git a/src/main/java/com/example/shop/member/SessionTokenIssuer.java b/src/main/java/com/example/shop/member/SessionTokenIssuer.java
+new file mode 100644
+index 0000000..5397b4d
+--- /dev/null
++++ b/src/main/java/com/example/shop/member/SessionTokenIssuer.java
+@@ -0,0 +1,19 @@
++package com.example.shop.member;
++
++import java.util.UUID;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++import org.springframework.stereotype.Component;
++
++@Component
++public class SessionTokenIssuer {
++
++    private static final Logger log = LoggerFactory.getLogger(SessionTokenIssuer.class);
++
++    public String issue(long memberId) {
++        String token = UUID.randomUUID().toString();
++        log.debug("issued session token={} member={}", token, memberId);
++        return token;
++    }
++}

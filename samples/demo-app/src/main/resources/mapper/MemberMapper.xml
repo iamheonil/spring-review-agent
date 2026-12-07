@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.shop.member.MemberMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO members (email, name, grade)
+        VALUES (#{email}, #{name}, #{grade})
+    </insert>
+
+    <select id="findById" resultType="com.example.shop.member.Member">
+        SELECT id, email, name, grade
+          FROM members
+         WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultType="com.example.shop.member.Member">
+        SELECT id, email, name, grade
+          FROM members
+         ORDER BY id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

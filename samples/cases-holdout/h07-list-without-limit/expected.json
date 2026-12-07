@@ -1,0 +1,16 @@
+{
+  "title": "목록 조회에 건수 제한 없음 (리뷰)",
+  "findings": [
+    {
+      "ruleId": "SQL-002",
+      "path": "src/main/resources/mapper/ReviewMapper.xml",
+      "match": [
+        "<select id=\"findByProduct\"",
+        "SELECT id, product_code AS productCode, rating, content",
+        "FROM reviews",
+        "WHERE product_code = #{productCode}",
+        "ORDER BY id DESC"
+      ]
+    }
+  ]
+}

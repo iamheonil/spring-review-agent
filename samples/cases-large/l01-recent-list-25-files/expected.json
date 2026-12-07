@@ -1,0 +1,20 @@
+{
+  "title": "5개 도메인에 최근 목록 추가 (파일 25개, 위반 3개)",
+  "findings": [
+    {
+      "ruleId": "SQL-001",
+      "path": "src/main/resources/mapper/ProductMapper.xml",
+      "match": "SELECT *"
+    },
+    {
+      "ruleId": "ERR-002",
+      "path": "src/main/java/com/example/shop/cart/CartItemServiceImpl.java",
+      "match": "System.out.println"
+    },
+    {
+      "ruleId": "CTRL-001",
+      "path": "src/main/java/com/example/shop/review/ReviewController.java",
+      "match": "reviewMapper.findRecent(limit)"
+    }
+  ]
+}

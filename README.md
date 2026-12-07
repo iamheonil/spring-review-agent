@@ -232,8 +232,17 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 
 ## 측정
 
-`samples/demo-app` 은 주문 API 하나짜리 Spring Boot + MyBatis 샘플 앱이고,
-`samples/cases/` 에는 이 앱에 위반이나 버그를 일부러 넣은 PR 10개가 있습니다 (`samples/tools/make_cases.py` 로 다시 만들 수 있음).
+`samples/demo-app` 은 Spring Boot + MyBatis 샘플 쇼핑몰입니다. 주문·상품·회원·쿠폰·장바구니·리뷰 6개 도메인, 소스 66개
+(처음엔 주문 하나였고, 큰 PR 을 재려고 `samples/tools/make_domains.py` 로 같은 4계층 구조의 도메인 5개를 늘렸습니다. 주문 쪽은 그대로라 기존 케이스 diff 도 그대로).
+이 앱에 위반이나 버그를 일부러 넣은 PR 을 세 묶음으로 만들어 두었습니다 (`samples/tools/make_cases.py` 로 다시 만들 수 있음).
+
+| 묶음 | 케이스 | 바뀐 파일 | 용도 |
+|---|---|---|---|
+| `samples/cases` | 10 | 18 | 처음 만든 묶음. 1·2회차 측정에 썼고, **1회차 뒤 이걸 보고 고쳤음** |
+| `samples/cases-holdout` | 12 | 21 | 고칠 때 보지 않은 묶음 (2026-12-07). 같은 규칙을 다른 모양·다른 도메인으로 9개, 정상 변경 2개, 쿠폰 할인 상한 버그 1개 |
+| `samples/cases-large` | 3 | 75 | 파일 25개짜리 PR 3개. 많은 정상 변경 사이의 위반 3개씩(2개 PR), 위반 없는 큰 PR 1개. 파일당 처리 시간도 봄 |
+
+`docker compose run --rm -e EVAL_CASES_DIR=samples/cases-holdout eval` 처럼 묶음을 골라 잽니다. 아래 표는 처음 묶음(`samples/cases`)입니다.
 
 | 케이스 | 넣은 문제 | 정답 |
 |---|---|---|
@@ -283,7 +292,7 @@ JDK 21 이 있으면 `./gradlew bootRun --args='--spring.profiles.active=eval'` 
 - 처리 시간은 재확인 호출이 늘어 1,307 → 1,722초 (CPU 추론).
 - **주의할 점**: 2회차 개선은 1회차와 **같은 10개 케이스**를 보고 고친 결과라, 처음 보는 PR 에서도 이 정도라고 말할 수는 없습니다.
   07 맞힘은 바뀐 채점 기준(애너테이션·필드 줄 모두 정답)으로 센 것입니다.
-  다음에는 고칠 때 보지 않은 케이스를 따로 만들어 재야 합니다.
+  그래서 고칠 때 보지 않은 케이스 12개(`samples/cases-holdout`)를 따로 만들었습니다. 결과는 재는 대로 여기에 붙입니다.
 
 ## 테스트
 
@@ -304,6 +313,7 @@ JDK 21 이 있으면 `./gradlew bootRun --args='--spring.profiles.active=eval'` 
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
+- 측정 케이스 묶음(`CaseSetsTest`): 세 묶음 모두 정답 줄이 실제로 추가된 줄에 있는지, 파일 수가 상한(30개) 안인지 (모델 없이).
 - 도구 API(`ToolApiIntegrationTest`): 토큰 확인, 순서가 틀린 호출은 409, 원인 못 찾음 → 범위 넓혀 다시 분석 → 리포트, 같은 단계를 다시 불러도 LLM 을 다시 안 부르는지.
 
 파이썬(LangGraph 워커·FastAPI):

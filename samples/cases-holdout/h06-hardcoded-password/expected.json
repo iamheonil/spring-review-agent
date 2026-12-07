@@ -1,0 +1,10 @@
+{
+  "title": "관리자 비밀번호 하드코딩 (회원)",
+  "findings": [
+    {
+      "ruleId": "SEC-002",
+      "path": "src/main/java/com/example/shop/member/MemberServiceImpl.java",
+      "match": "ADMIN_PASSWORD = \""
+    }
+  ]
+}

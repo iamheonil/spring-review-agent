@@ -1,0 +1,20 @@
+{
+  "title": "5개 도메인에 삭제 추가 (파일 25개, 위반 3개)",
+  "findings": [
+    {
+      "ruleId": "SEC-001",
+      "path": "src/main/resources/mapper/ProductMapper.xml",
+      "match": "${id}"
+    },
+    {
+      "ruleId": "LOG-001",
+      "path": "src/main/java/com/example/shop/member/MemberServiceImpl.java",
+      "match": "email={}"
+    },
+    {
+      "ruleId": "ERR-001",
+      "path": "src/main/java/com/example/shop/coupon/CouponServiceImpl.java",
+      "match": "catch (Exception e)"
+    }
+  ]
+}

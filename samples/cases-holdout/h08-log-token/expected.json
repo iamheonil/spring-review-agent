@@ -1,0 +1,10 @@
+{
+  "title": "로그에 세션 토큰 (회원)",
+  "findings": [
+    {
+      "ruleId": "LOG-001",
+      "path": "src/main/java/com/example/shop/member/SessionTokenIssuer.java",
+      "match": "token={}"
+    }
+  ]
+}

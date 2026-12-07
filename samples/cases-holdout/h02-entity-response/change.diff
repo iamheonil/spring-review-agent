@@ -1,0 +1,15 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewController.java b/src/main/java/com/example/shop/review/ReviewController.java
+index ed13310..48a0163 100644
+--- a/src/main/java/com/example/shop/review/ReviewController.java
++++ b/src/main/java/com/example/shop/review/ReviewController.java
+@@ -27,8 +27,8 @@ public class ReviewController {
+     }
+ 
+     @GetMapping("/{id}")
+-    public ReviewResponse get(@PathVariable long id) {
+-        return ReviewResponse.from(reviewService.findById(id));
++    public Review get(@PathVariable long id) {
++        return reviewService.findById(id);
+     }
+ 
+     @GetMapping

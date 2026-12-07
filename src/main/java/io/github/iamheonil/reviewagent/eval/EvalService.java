@@ -249,7 +249,8 @@ public class EvalService {
         }
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
         return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
-                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size());
+                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size(),
+                diff.files().size());
     }
 
     static Set<Integer> linesMatching(DiffResult diff, String path, String match) {
@@ -272,7 +273,11 @@ public class EvalService {
         md.append("- 모델: ").append(modelDescription()).append('\n');
         md.append("- 테스트 실행: ").append(properties.tests().mode()).append('\n');
         md.append("- 규칙 세트: ").append(properties.defaultRuleset()).append(" (색인 ").append(indexer.indexedCount(properties.defaultRuleset())).append("건)\n");
-        md.append("- 케이스 ").append(results.size()).append("개, 총 ").append(totalMs / 1000).append("초\n\n");
+        int totalFiles = results.stream().mapToInt(CaseResult::files).sum();
+        md.append("- 케이스 묶음: ").append(casesDir.getFileName()).append('\n');
+        md.append("- 케이스 ").append(results.size()).append("개, 점검한 파일 ").append(totalFiles).append("개, 총 ")
+                .append(totalMs / 1000).append("초")
+                .append(totalFiles == 0 ? "" : " (파일당 평균 " + Math.round(totalMs / 1000.0 / totalFiles) + "초)").append("\n\n");
         md.append("| 지표 | 값 |\n|---|---|\n");
         md.append("| 맞힌 지적 (정답 ").append(tp + fn).append("건 중) | ").append(tp).append(" |\n");
         md.append("| 놓친 지적 | ").append(fn).append(" |\n");
@@ -281,9 +286,10 @@ public class EvalService {
         md.append("| 정밀도 (맞힘 / 남긴 지적) | ").append(percent(tp, tp + fp)).append(" |\n");
         md.append("| 근거 확인·재확인에서 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
 
-        md.append("| 케이스 | 맞힘 | 놓침 | 잘못 | 근거 확인·재확인에서 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+        md.append("| 케이스 | 파일 | 맞힘 | 놓침 | 잘못 | 근거 확인·재확인에서 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (CaseResult r : results) {
             md.append("| ").append(r.evalCase().id()).append(" ").append(r.evalCase().title())
+                    .append(" | ").append(r.files())
                     .append(" | ").append(r.tp())
                     .append(" | ").append(r.fn()).append(r.missed().isEmpty() ? "" : " " + r.missed())
                     .append(" | ").append(r.fp()).append(r.wrong().isEmpty() ? "" : " " + r.wrong())
@@ -353,6 +359,11 @@ public class EvalService {
     }
 
     List<EvalCase> loadCases() {
+        return loadCases(casesDir, jsonMapper);
+    }
+
+    /** 케이스 묶음 폴더(samples/cases, samples/cases-holdout, samples/cases-large …)를 읽는다. */
+    static List<EvalCase> loadCases(Path casesDir, JsonMapper jsonMapper) {
         try (Stream<Path> dirs = Files.list(casesDir)) {
             List<EvalCase> cases = new ArrayList<>();
             for (Path dir : dirs.filter(Files::isDirectory).sorted().toList()) {
@@ -392,7 +403,7 @@ public class EvalService {
      */
     record CaseResult(EvalCase evalCase, int tp, int fn, int fp, List<String> missed, List<String> wrong, int dropped,
                       String testCheck, long ms, Map<String, Long> tiers, String error,
-                      int retrievedRules, int judgeFailures, int rawFindings) {
+                      int retrievedRules, int judgeFailures, int rawFindings, int files) {
     }
 
 }

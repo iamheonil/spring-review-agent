@@ -1,0 +1,27 @@
+diff --git a/src/main/java/com/example/shop/product/ProductSearchRepository.java b/src/main/java/com/example/shop/product/ProductSearchRepository.java
+new file mode 100644
+index 0000000..37c4190
+--- /dev/null
++++ b/src/main/java/com/example/shop/product/ProductSearchRepository.java
+@@ -0,0 +1,21 @@
++package com.example.shop.product;
++
++import java.util.List;
++import java.util.Map;
++
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++@Repository
++public class ProductSearchRepository {
++
++    private final JdbcTemplate jdbcTemplate;
++
++    public ProductSearchRepository(JdbcTemplate jdbcTemplate) {
++        this.jdbcTemplate = jdbcTemplate;
++    }
++
++    public List<Map<String, Object>> searchByName(String keyword) {
++        return jdbcTemplate.queryForList("SELECT id, code, name FROM products WHERE name LIKE '%" + keyword + "%' LIMIT 50");
++    }
++}

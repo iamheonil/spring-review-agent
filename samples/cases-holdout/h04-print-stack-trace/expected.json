@@ -1,0 +1,10 @@
+{
+  "title": "printStackTrace 후 다시 던짐 (장바구니)",
+  "findings": [
+    {
+      "ruleId": "ERR-002",
+      "path": "src/main/java/com/example/shop/cart/CartItemServiceImpl.java",
+      "match": "e.printStackTrace()"
+    }
+  ]
+}

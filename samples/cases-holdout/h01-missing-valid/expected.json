@@ -1,0 +1,10 @@
+{
+  "title": "요청 본문 @Valid 빠짐 (회원)",
+  "findings": [
+    {
+      "ruleId": "CTRL-002",
+      "path": "src/main/java/com/example/shop/member/MemberController.java",
+      "match": "@RequestBody MemberRequest request"
+    }
+  ]
+}

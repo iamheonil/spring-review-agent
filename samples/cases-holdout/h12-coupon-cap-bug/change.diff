@@ -1,0 +1,12 @@
+diff --git a/src/main/java/com/example/shop/coupon/CouponPolicy.java b/src/main/java/com/example/shop/coupon/CouponPolicy.java
+index f23f8c7..65c7299 100644
+--- a/src/main/java/com/example/shop/coupon/CouponPolicy.java
++++ b/src/main/java/com/example/shop/coupon/CouponPolicy.java
+@@ -8,6 +8,6 @@ public class CouponPolicy {
+ 
+     public long discount(long amount, Coupon coupon) {
+         long byPercent = amount * coupon.getPercent() / 100;
+-        return Math.min(byPercent, coupon.getMaxDiscount());
++        return Math.max(byPercent, coupon.getMaxDiscount());
+     }
+ }

@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/example/shop/member/MemberController.java b/src/main/java/com/example/shop/member/MemberController.java
+index cc38498..20b75f6 100644
+--- a/src/main/java/com/example/shop/member/MemberController.java
++++ b/src/main/java/com/example/shop/member/MemberController.java
+@@ -22,7 +22,7 @@ public class MemberController {
+     }
+ 
+     @PostMapping
+-    public MemberResponse create(@Valid @RequestBody MemberRequest request) {
++    public MemberResponse create(@RequestBody MemberRequest request) {
+         return MemberResponse.from(memberService.create(request));
+     }
+ 
