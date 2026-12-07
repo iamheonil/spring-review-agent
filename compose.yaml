@@ -1,6 +1,9 @@
 # docker compose up -d            → DB + 로컬 모델(Ollama)만 띄운다
 # docker compose run --rm eval    → 샘플 PR 10개로 측정 (결과: eval-results/)
 # docker compose --profile server up -d --build → 웹 화면 + 웹훅 서버 (http://localhost:8080, ADMIN_PASSWORD 로 로그인)
+# docker compose --profile server --profile agent up -d --build
+#   → GitHub → n8n(5678) → FastAPI(8000) → 큐 → LangGraph 워커 → Spring 도구 API 흐름으로 돈다.
+#     이때는 REVIEW_WORKER_ENABLED=false 로 Spring 워커를 끄고 AGENT_TOKEN·INGEST_TOKEN·WEBHOOK_SECRET 을 정한다 (README "LangGraph 모드")
 # 인터넷이 막힌 환경에서는 이미지와 모델을 미리 받아 두면 그대로 동작한다.
 services:
   postgres:
@@ -52,6 +55,9 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}   # 비우면 웹훅만 꺼짐 (화면에서 PR 번호로 리뷰는 가능)
       TESTS_MODE: ${TESTS_MODE:-off}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      # LangGraph 모드: 큐는 파이썬 워커가 꺼내고, Spring 은 도구 API(/internal/tools)만 맡는다
+      REVIEW_WORKER_ENABLED: ${REVIEW_WORKER_ENABLED:-true}
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
       DATA_DIR: /app/data
     ports:
       - "8080:8080"
@@ -94,7 +100,57 @@ services:
       - ./eval-results:/app/eval-results
       - gradle-cache:/root/.gradle      # 샘플 앱 의존성을 한 번만 받게
 
+  # ── LangGraph 모드 (profile: agent) ─────────────────────────────────────────
+  # n8n: GitHub 웹훅을 받아 서명 확인·거르기를 하고 FastAPI 로 넘긴다. 화면 http://localhost:5678
+  # 시작할 때마다 n8n/github-pr-review.json 을 다시 불러온다 (화면에서 고친 건 파일로 내보내 두기)
+  n8n:
+    image: n8nio/n8n:3.4.4
+    profiles: ["agent"]
+    entrypoint: ["sh", "-c", "n8n import:workflow --input=/workflows/github-pr-review.json && n8n publish:workflow --id=github-pr-review; exec n8n start"]
+    environment:
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}        # GitHub 웹훅 Secret 과 같은 값
+      INGEST_TOKEN: ${INGEST_TOKEN:-}            # FastAPI 로 넘길 때 쓰는 비밀값
+      AGENT_API_URL: http://agent-api:8000
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"      # 워크플로에서 위 환경 변수를 읽게
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto        # 코드 노드에서 HMAC 서명 확인
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      GENERIC_TIMEZONE: Asia/Seoul
+    ports:
+      - "5678:5678"
+    volumes:
+      - ./n8n:/workflows:ro
+      - n8ndata:/home/node/.n8n
+
+  # FastAPI: n8n 이 보낸 PR 을 큐(review_job)에 넣고 바로 202. http://localhost:8000/docs
+  agent-api:
+    build: ./agent
+    profiles: ["agent"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://review:review@postgres:5432/review
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+    ports:
+      - "8000:8000"
+
+  # LangGraph 워커: 큐에서 꺼내 그래프대로 Spring 도구 API 를 부른다. 테스트 실패 시 Diff 를 넓혀 다시 분석하는 루프가 여기 있다
+  agent-worker:
+    build: ./agent
+    profiles: ["agent"]
+    command: ["python", "-m", "review_agent.worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      agent:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://review:review@postgres:5432/review
+      SPRING_URL: http://agent:8080
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+
 volumes:
+  n8ndata:
   pgdata:
   ollama:
   gradle-cache:

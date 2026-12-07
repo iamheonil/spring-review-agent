@@ -1,0 +1,98 @@
+{
+  "name": "GitHub PR → 리뷰 큐",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "github-pr",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "6f0d6c8e-0001-4a3e-9d00-000000000001",
+      "name": "GitHub 웹훅 받기",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6f0d6c8e-0001-4a3e-9d00-0000000000aa"
+    },
+    {
+      "parameters": {
+        "jsCode": "// GitHub 웹훅을 확인하고, 리뷰할 PR 만 골라 필요한 값만 넘긴다.\n// 1) 서명 확인: X-Hub-Signature-256 = HMAC-SHA256(WEBHOOK_SECRET, 받은 원문 그대로)\n// 2) 거르기: pull_request 이벤트의 opened / synchronize / reopened 만, 초안(draft) PR 은 건너뜀\nconst crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst secret = $env.WEBHOOK_SECRET || '';\nif (!secret) {\n  throw new Error('WEBHOOK_SECRET 이 없어 웹훅을 확인할 수 없습니다');\n}\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');\nconst got = String(headers['x-hub-signature-256'] || '');\nconst ok = got.length === expected.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));\nif (!ok) {\n  return [];   // 서명이 틀리면 조용히 버린다 (응답은 이미 200 으로 나감)\n}\nif (headers['x-github-event'] !== 'pull_request') {\n  return [];\n}\nconst body = JSON.parse(raw.toString('utf8'));\nif (!['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(body.action)) {\n  return [];\n}\nif (body.pull_request?.draft) {\n  return [];\n}\nreturn [{ json: {\n  repository: body.repository.full_name,\n  pr_number: body.pull_request.number,\n  head_sha: body.pull_request.head.sha,\n  source: 'n8n',\n} }];"
+      },
+      "id": "6f0d6c8e-0002-4a3e-9d00-000000000002",
+      "name": "서명 확인·리뷰할 PR 고르기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AGENT_API_URL || 'http://agent-api:8000' }}/reviews",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Ingest-Token",
+              "value": "={{ $env.INGEST_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "6f0d6c8e-0003-4a3e-9d00-000000000003",
+      "name": "FastAPI 로 넘기기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "GitHub 웹훅 받기": {
+      "main": [
+        [
+          {
+            "node": "서명 확인·리뷰할 PR 고르기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "서명 확인·리뷰할 PR 고르기": {
+      "main": [
+        [
+          {
+            "node": "FastAPI 로 넘기기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "github-pr-review"
+}

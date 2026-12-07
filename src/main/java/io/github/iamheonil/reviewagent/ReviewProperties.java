@@ -33,7 +33,8 @@ public record ReviewProperties(
         @DefaultValue GitHub github,
         @DefaultValue Tests tests,
         @DefaultValue Models models,
-        @DefaultValue Slack slack) {
+        @DefaultValue Slack slack,
+        @DefaultValue Agent agent) {
 
     public String rulesetFor(String repository) {
         return repositories.getOrDefault(repository, defaultRuleset);
@@ -86,5 +87,13 @@ public record ReviewProperties(
 
     /** @param webhookUrl Slack Incoming Webhook 주소. 비어 있으면 알림을 보내지 않는다. */
     public record Slack(@DefaultValue("") String webhookUrl) {
+    }
+
+    /**
+     * LangGraph 워커(agent/)가 Spring 을 도구로 부를 때 쓰는 비밀값.
+     *
+     * @param token /internal/tools 호출 헤더 X-Agent-Token 과 같아야 한다. 비어 있으면 도구 API 를 끈다
+     */
+    public record Agent(@DefaultValue("") String token) {
     }
 }

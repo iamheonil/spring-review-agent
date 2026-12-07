@@ -97,14 +97,40 @@ public class ReviewPipeline {
 
     /** scm 을 바꿔 끼워 돌린다. 측정은 샘플 앱을 쓰는 LocalScmClient 로 돌린다. */
     public PublishResult run(ReviewJob job, ScmClient scm) {
+        DiffResult diff = diff(job, scm);
+        ImpactStep impact = impact(job, scm);
+        rules(job, scm);
+        judge(job, scm);
+        verify(job, scm);
+        TestsResult tests = tests(job, scm);
+        if (tests.status() == TestStatus.FAILED) {
+            analyzeFailure(job, scm, 1);
+        }
+        log.debug("작업 {} 파일 {}개, 영향 경로 {}개", job.id(), diff.files().size(), impact.result().paths().size());
+        return publish(job, scm, tests.status() == TestStatus.FAILED ? 1 : 0);
+    }
+
+    /*
+     * 아래 단계 메서드는 하나씩 불러도 된다. LangGraph 워커(agent/)가 Spring 을 "도구"로 쓸 때
+     * 이 메서드들을 /internal/tools API 로 부른다. 결과는 StepStore 에 저장되므로 같은 단계를 다시 부르면 저장된 값을 돌려준다.
+     */
+
+    /** FETCH_DIFF: 바뀐 파일을 받아 줄 번호·계층을 붙인다. 어떤 모델로 돌렸는지도 이때 남긴다. */
+    public DiffResult diff(ReviewJob job, ScmClient scm) {
         AiSettings ai = aiSettings.current();
         jobs.recordModel(job.id(), ai.provider().name(), ai.routingEnabled() ? ai.lightModel() + " / " + ai.heavyModel() : ai.activeModel());
-        String ruleset = properties.rulesetFor(job.repository());
-        Path workspace = Path.of(properties.workspaceDir()).resolve("job-" + job.id());
+        return loadDiff(job, scm);
+    }
 
-        DiffResult diff = steps.run(job.id(), "FETCH_DIFF", DiffResult.class, () -> fetchDiff(scm, job));
+    private DiffResult loadDiff(ReviewJob job, ScmClient scm) {
+        return steps.run(job.id(), "FETCH_DIFF", DiffResult.class, () -> fetchDiff(scm, job));
+    }
 
-        ImpactStep impact = steps.run(job.id(), "IMPACT", ImpactStep.class, () -> {
+    /** IMPACT: 호출 그래프로 바뀐 메서드의 영향 경로를 찾는다. 코드를 못 받으면 이 단계만 건너뛴다. */
+    public ImpactStep impact(ReviewJob job, ScmClient scm) {
+        DiffResult diff = loadDiff(job, scm);
+        Path workspace = workspace(job);
+        return steps.run(job.id(), "IMPACT", ImpactStep.class, () -> {
             try {
                 ensureWorkspace(scm, job, workspace);
                 return new ImpactStep(ImpactAnalyzer.analyze(CallGraphBuilder.build(workspace), diff.files()), null);
@@ -113,8 +139,13 @@ public class ReviewPipeline {
                 return new ImpactStep(ImpactResult.empty(), e.getMessage());
             }
         });
+    }
 
-        RetrievedRules retrieved = steps.run(job.id(), "RETRIEVE_RULES", RetrievedRules.class, () -> {
+    /** RETRIEVE_RULES: 파일마다 비슷한 표준 규칙을 벡터 검색으로 찾는다 (RAG 의 R). */
+    public RetrievedRules rules(ReviewJob job, ScmClient scm) {
+        DiffResult diff = loadDiff(job, scm);
+        String ruleset = properties.rulesetFor(job.repository());
+        return steps.run(job.id(), "RETRIEVE_RULES", RetrievedRules.class, () -> {
             Map<String, List<Rule>> byPath = new LinkedHashMap<>();
             for (FileDiff file : diff.files()) {
                 if (file.layer() == Layer.TEST) {
@@ -127,28 +158,83 @@ public class ReviewPipeline {
             }
             return new RetrievedRules(byPath);
         });
+    }
 
-        JudgeResult judged = steps.run(job.id(), "JUDGE", JudgeResult.class, () -> judgeAll(job, diff, retrieved));
+    /** JUDGE: 파일마다 모델을 골라(라우팅) 바뀐 코드 + 검색된 규칙으로 위반을 판정한다. */
+    public JudgeResult judge(ReviewJob job, ScmClient scm) {
+        DiffResult diff = loadDiff(job, scm);
+        RetrievedRules retrieved = rules(job, scm);
+        return steps.run(job.id(), "JUDGE", JudgeResult.class, () -> judgeAll(job, diff, retrieved));
+    }
 
+    /** VERIFY + RECHECK: 근거 없는 지적을 코드로 거르고, 단서 없는 규칙의 지적은 LLM 에 한 번 더 묻는다. */
+    public VerifiedFindings verify(ReviewJob job, ScmClient scm) {
+        DiffResult diff = loadDiff(job, scm);
+        RetrievedRules retrieved = rules(job, scm);
+        JudgeResult judged = judge(job, scm);
+        String ruleset = properties.rulesetFor(job.repository());
         VerifiedFindings cited = steps.run(job.id(), "VERIFY", VerifiedFindings.class,
                 () -> CitationVerifier.verify(judged.findings(), diff.files(), retrieved.byPath()));
+        return steps.run(job.id(), "RECHECK", VerifiedFindings.class, () -> recheck(job, ruleset, diff, cited));
+    }
 
-        VerifiedFindings verified = steps.run(job.id(), "RECHECK", VerifiedFindings.class,
-                () -> recheck(job, ruleset, diff, cited));
+    /** TESTS: 관련 테스트만 돌리고, 실패하면 실패한 것만 다시 돌려 불안정 테스트를 가린다. */
+    public TestsResult tests(ReviewJob job, ScmClient scm) {
+        ImpactStep impact = impact(job, scm);
+        return steps.run(job.id(), "TESTS", TestsResult.class, () -> runTests(scm, job, workspace(job), impact));
+    }
 
-        TestsResult tests = steps.run(job.id(), "TESTS", TestsResult.class, () -> runTests(scm, job, workspace, impact));
+    /** 실패 원인 분석은 최대 이 횟수까지 범위를 넓혀 다시 할 수 있다. */
+    public static final int MAX_FAILURE_ATTEMPTS = 3;
 
-        FailureAnalysis failure = tests.status() == TestStatus.FAILED
-                ? steps.run(job.id(), "FAILURE_ANALYSIS", FailureAnalysis.class, () -> {
-                    try {
-                        return failureAnalyzer.analyze(diff.files(), impact.result(), tests.lastRun(),
-                                router.forFailureAnalysis().model());
-                    } catch (RuntimeException e) {
-                        log.warn("작업 {} 실패 원인 분석 실패: {}", job.id(), e.toString());
-                        return new FailureAnalysis("원인 분석을 하지 못했습니다 (" + e.getClass().getSimpleName() + ")", List.of());
-                    }
-                })
-                : null;
+    /**
+     * FAILURE_ANALYSIS: 테스트가 끝까지 실패했을 때 원인이 된 바뀐 줄을 찾는다.
+     * attempt 가 올라갈수록 Diff 를 더 넓게 다시 본다.
+     * 1번째: 바뀐 부분(hunk)만, 2번째: 바뀐 파일 전체, 3번째: 파일 전체 + 실패한 테스트 코드.
+     * 다시 할지는 부르는 쪽(LangGraph 워커)이 결과의 suspects 가 비었는지 보고 정한다.
+     */
+    public FailureAnalysis analyzeFailure(ReviewJob job, ScmClient scm, int attempt) {
+        if (attempt < 1 || attempt > MAX_FAILURE_ATTEMPTS) {
+            throw new IllegalArgumentException("attempt 는 1~" + MAX_FAILURE_ATTEMPTS + " 이어야 합니다: " + attempt);
+        }
+        DiffResult diff = loadDiff(job, scm);
+        ImpactStep impact = impact(job, scm);
+        TestsResult tests = tests(job, scm);
+        if (tests.status() != TestStatus.FAILED) {
+            throw new IllegalStateException("테스트가 실패하지 않아 원인 분석을 하지 않습니다 (" + tests.status() + ")");
+        }
+        return steps.run(job.id(), failureStep(attempt), FailureAnalysis.class, () -> {
+            try {
+                String extra = attempt == 1 ? null : widerContext(scm, job, diff, tests, attempt);
+                FailureAnalysis out = failureAnalyzer.analyze(diff.files(), impact.result(), tests.lastRun(),
+                        router.forFailureAnalysis().model(), extra);
+                return attempt == 1 ? out
+                        : new FailureAnalysis("(범위를 넓혀 " + attempt + "번째 분석) " + out.summary(), out.suspects());
+            } catch (RuntimeException e) {
+                log.warn("작업 {} 실패 원인 분석 실패 ({}번째): {}", job.id(), attempt, e.toString());
+                return new FailureAnalysis("원인 분석을 하지 못했습니다 (" + e.getClass().getSimpleName() + ")", List.of());
+            }
+        });
+    }
+
+    static String failureStep(int attempt) {
+        return attempt == 1 ? "FAILURE_ANALYSIS" : "FAILURE_ANALYSIS_" + attempt;
+    }
+
+    /**
+     * PUBLISH + NOTIFY: 리포트를 PR 코멘트로 올리고 Slack 에 요약을 보낸다.
+     *
+     * @param failureAttempt 리포트에 넣을 원인 분석 회차. 0 이면 넣지 않는다
+     */
+    public PublishResult publish(ReviewJob job, ScmClient scm, int failureAttempt) {
+        String ruleset = properties.rulesetFor(job.repository());
+        DiffResult diff = loadDiff(job, scm);
+        ImpactStep impact = impact(job, scm);
+        JudgeResult judged = judge(job, scm);
+        VerifiedFindings verified = verify(job, scm);
+        TestsResult tests = tests(job, scm);
+        FailureAnalysis failure = failureAttempt > 0 && tests.status() == TestStatus.FAILED
+                ? analyzeFailure(job, scm, failureAttempt) : null;
 
         PublishResult published = steps.run(job.id(), "PUBLISH", PublishResult.class, () -> {
             String body = ReportFormatter.format(new ReportFormatter.Report(ruleset, job.headSha(), diff, impact, judged,
@@ -167,8 +253,65 @@ public class ReviewPipeline {
             });
         }
 
-        deleteQuietly(workspace);
+        deleteQuietly(workspace(job));
         return published;
+    }
+
+    private Path workspace(ReviewJob job) {
+        return Path.of(properties.workspaceDir()).resolve("job-" + job.id());
+    }
+
+    /** 다시 분석할 때 줄 더 넓은 코드. 바뀐 파일 전체(바뀐 줄은 "+"), 3번째부터는 실패한 테스트 코드도. */
+    private String widerContext(ScmClient scm, ReviewJob job, DiffResult diff, TestsResult tests, int attempt) {
+        Path workspace = workspace(job);
+        ensureWorkspace(scm, job, workspace);
+        StringBuilder out = new StringBuilder();
+        for (FileDiff file : diff.files()) {
+            Path source = workspace.resolve(file.path());
+            if (!Files.isRegularFile(source)) {
+                continue;
+            }
+            List<String> lines = readLines(source);
+            out.append("### ").append(file.path()).append(" (파일 전체)\n");
+            for (int i = 0; i < Math.min(lines.size(), MAX_CONTEXT_LINES); i++) {
+                int no = i + 1;
+                out.append("L").append(no).append(file.addedLineNumbers().contains(no) ? " + " : "   ")
+                        .append(lines.get(i)).append("\n");
+            }
+            out.append("\n");
+        }
+        if (attempt >= 3 && tests.lastRun() != null) {
+            for (String testClass : tests.lastRun().failedClasses()) {
+                findSource(workspace, testClass).ifPresent(path -> {
+                    out.append("### ").append(workspace.relativize(path)).append(" (실패한 테스트)\n");
+                    readLines(path).stream().limit(MAX_CONTEXT_LINES).forEach(l -> out.append(l).append("\n"));
+                    out.append("\n");
+                });
+            }
+        }
+        return out.toString();
+    }
+
+    private static final int MAX_CONTEXT_LINES = 400;
+
+    private static List<String> readLines(Path path) {
+        try {
+            return Files.readAllLines(path);
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    /** "com.example.OrderServiceTest" 또는 "OrderServiceTest" → 그 이름의 .java 파일 */
+    private static java.util.Optional<Path> findSource(Path workspace, String className) {
+        String simple = className.substring(className.lastIndexOf('.') + 1);
+        try (Stream<Path> walk = Files.walk(workspace)) {
+            return walk.filter(p -> p.getFileName().toString().equals(simple + ".java"))
+                    .filter(p -> !p.toString().contains("/.git/"))
+                    .findFirst();
+        } catch (IOException e) {
+            return java.util.Optional.empty();
+        }
     }
 
     private JudgeResult judgeAll(ReviewJob job, DiffResult diff, RetrievedRules retrieved) {

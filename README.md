@@ -10,6 +10,7 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 - **API 키 여러 개 묶어 쓰기**: 개인 키·회사 키·다른 회사 AI 키를 예비 키로 넣어 두면, 쓰던 키가 한도(429)·크레딧 소진·장애로 막힐 때 다음 키로 바로 넘어갑니다. 마지막 예비로 로컬 Ollama 를 두면 클라우드가 다 막혀도 리뷰가 멈추지 않습니다.
 - **웹 화면**: 대시보드, 리뷰 목록·상세(지적·PR 코멘트·영향도·테스트), PR 번호로 직접 리뷰, 정확도 측정 실행·비교, 규칙 보기, 설정.
 - **근거 없는 지적은 버림**: LLM이 낸 지적은 코드로 다시 확인해서, 검색된 규칙이 아니거나 이번 PR에서 바뀐 줄이 아니면 뺍니다.
+- **LangGraph 모드**: GitHub → n8n → FastAPI → 큐 → LangGraph 워커로 받아서, 흐름(갈림길·되돌아가기)은 LangGraph 가 정하고 자바 코드 분석은 Spring 이 맡습니다. 테스트가 실패했는데 원인 줄을 못 찾으면 Diff 를 더 넓게 다시 보고 다시 분석합니다 (아래 "LangGraph 모드").
 
 ![흐름도](docs/architecture.png)
 
@@ -22,6 +23,7 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 | 3 | 변경별 모델 라우팅, Slack 알림, 샘플 PR 10개 측정 명령 | 완료 |
 | 4 | 웹 화면(React) + 판정 모델 전환(로컬 Ollama / Claude / OpenAI / Gemini), 로그인, API 키 암호화 저장 | 완료 |
 | 4-1 | 예비 키: 한도·장애 시 다음 키로 자동 전환, 순서대로 / 돌아가며 나눠 쓰기, 키별 상태·사용량 | 완료 |
+| 5 | LangGraph 모드: n8n(서명 확인·거르기) → FastAPI(접수) → PostgreSQL 큐 → LangGraph 워커 → Spring 도구 API, 원인 못 찾으면 Diff 를 넓혀 다시 분석하는 루프 | 완료 (실제 모델로 끝까지 돌린 기록은 아직) |
 | - | 실제 로컬 모델로 측정한 결과표 | 1회차 완료, 2회차 대기 (아래 "측정" 참고) |
 | - | Claude / OpenAI / Gemini 로 측정한 결과표 | 아직 (실제 API 키로 돌려 봐야 함) |
 | - | Gitea 연동 | 예정 (`ScmClient` 구현 하나 추가) |
@@ -58,6 +60,74 @@ FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TE
    끝까지 실패하면 실패 내용·호출 경로·바뀐 코드를 고성능 모델에 주고 원인 줄을 짚게 합니다. 이때도 바뀐 줄이 아니면 버립니다.
    PR 코드를 실행하는 일이라 기본은 꺼져 있고(`TESTS_MODE=off`), `docker` 모드는 메모리·CPU·프로세스 수를 제한한 일회용 컨테이너에서 돌립니다.
 10. **PR 코멘트·Slack** 같은 PR에 다시 푸시하면 기존 코멘트를 고칩니다. Slack 에는 요약과 PR 링크만 보내고, 머지는 사람이 합니다.
+
+## LangGraph 모드 (n8n → FastAPI → 큐 → LangGraph)
+
+```
+GitHub PR ─▶ n8n ─▶ FastAPI ─▶ 큐(PostgreSQL review_job) ─▶ LangGraph 워커(파이썬)
+             서명 확인    접수 후        SKIP LOCKED             │ 노드마다 도구 호출
+             PR 거르기    바로 202                               ▼
+                                                    Spring 도구 API (/internal/tools)
+                                                    Diff · 영향도(JavaParser) · 규칙 검색(pgvector)
+                                                    · 판정(모델 라우팅) · 근거 확인 · 관련 테스트 · 코멘트
+```
+
+기본 모드(Spring 하나로 웹훅 → 큐 → 파이프라인)는 그대로 두고, 같은 일을 이렇게 나눠서도 돌릴 수 있게 했습니다.
+
+| 부품 | 맡은 일 | 왜 따로 두나 |
+|---|---|---|
+| n8n (`n8n/github-pr-review.json`) | GitHub 웹훅 받기, `X-Hub-Signature-256` 서명 확인, `pull_request` 의 opened / synchronize / reopened / ready_for_review 만 고르고 초안 PR 은 건너뜀, 필요한 값(저장소·PR 번호·커밋)만 FastAPI 로 넘김 | 입구를 코드 없이 늘리려고. Slack·Gitea 같은 다른 입구는 n8n 노드만 붙이면 되고 뒤쪽은 그대로 |
+| FastAPI (`agent/review_agent/api.py`) | `POST /reviews` 로 받아 큐에 넣고 바로 202. `X-Ingest-Token` 확인, 저장소·커밋 형식 확인, 같은 커밋은 한 번만 | 리뷰는 몇 분 걸려서 받는 쪽과 처리하는 쪽을 나눔. PR 이 몰려도 접수는 안 막힘 |
+| 큐 (`review_job` 테이블) | Spring 과 같은 테이블. 워커가 `FOR UPDATE SKIP LOCKED` 로 꺼내고, 실패하면 30초부터 두 배씩 미뤄 다시 함 | Kafka·Redis 없이 이미 있는 PostgreSQL 로. 화면의 "PR 번호로 리뷰"·"다시 돌리기"도 같은 큐로 들어와 워커가 처리 |
+| LangGraph 워커 (`agent/review_agent/graph.py`) | 리뷰 순서와 갈림길을 상태 그래프로 정의하고, 노드마다 Spring 도구 API 를 부름 | 흐름(언제 건너뛰고 언제 되돌아갈지)과 무거운 분석을 나눠서, 흐름을 바꿀 때 자바 코드를 안 건드림 |
+| Spring 도구 API (`ToolApiController`) | 단계 하나씩 실행하고 요약만 돌려줌. 결과는 `review_step` 에 저장돼서 같은 단계를 다시 불러도 LLM 을 다시 안 부름 | 자바 코드 분석(JavaParser, Gradle, pgvector, 키 풀·모델 라우팅)은 이미 Spring 에 있음 |
+
+LangGraph 그래프 (코드에서 `get_graph().draw_mermaid()` 로 뽑은 그대로, 점선은 결과를 보고 고르는 갈림길):
+
+```mermaid
+graph TD;
+  __start__([start]) --> fetch_diff;
+  fetch_diff -.->|점검할 파일 있음| impact;
+  fetch_diff -.->|없음| publish;
+  impact --> retrieve_rules;
+  retrieve_rules --> judge;
+  judge --> verify;
+  verify --> run_tests;
+  run_tests -.->|실패| analyze_failure;
+  run_tests -.->|통과·불안정·꺼짐| publish;
+  analyze_failure -.->|원인 줄 찾음 / 3번 다 씀| publish;
+  analyze_failure -.->|못 찾음| reread_diff;
+  reread_diff --> analyze_failure;
+  publish --> __end__([end]);
+```
+
+**실패 루프**: 관련 테스트가 끝까지 실패하면 원인 분석을 하는데, 원인 줄(이번에 바뀐 줄이어야 함)을 못 찾으면 Diff 를 더 넓게 다시 봅니다.
+1번째는 바뀐 부분(hunk)만, 2번째는 바뀐 파일 전체(바뀐 줄 표시), 3번째는 거기에 실패한 테스트 코드까지 줍니다.
+3번 다 못 찾으면 "모르겠다"는 분석을 그대로 올리고 사람이 봅니다. 회차마다 `FAILURE_ANALYSIS`, `FAILURE_ANALYSIS_2`, `FAILURE_ANALYSIS_3` 으로 저장되고 리포트에 몇 번째 분석인지 표시됩니다.
+(기본 모드는 예전처럼 1번만 분석합니다)
+
+**모델 라우팅**은 `judge` 노드가 부르는 Spring 판정 단계 안에서 파일마다 고릅니다 (아래 "동작 방식" 7번). 워커는 어떤 파일을 어떤 등급 모델로 봤는지 상태에 남깁니다.
+
+### 켜는 법
+
+```bash
+export WEBHOOK_SECRET=아무-비밀값 INGEST_TOKEN=다른-비밀값 AGENT_TOKEN=또-다른-비밀값
+export REVIEW_WORKER_ENABLED=false     # 큐는 LangGraph 워커가 꺼내 가게 Spring 워커를 끈다
+export ADMIN_PASSWORD=화면-비밀번호 GITHUB_TOKEN=ghp_...
+docker compose --profile server --profile agent up -d --build
+```
+
+- n8n 화면: http://localhost:5678 (처음 들어가면 계정을 만듭니다. 워크플로 "GitHub PR → 리뷰 큐" 가 켜진 채로 들어가 있음)
+- GitHub 저장소 Settings → Webhooks 에 `http://<서버>:5678/webhook/github-pr`, Content type `application/json`, Secret 은 `WEBHOOK_SECRET`, 이벤트는 Pull requests
+- FastAPI 문서: http://localhost:8000/docs
+- 진행은 기존 웹 화면(http://localhost:8080)의 리뷰 목록·상세에서 그대로 봅니다
+
+### 확인한 것 / 아직 안 한 것
+- Spring 도구 API: 테스트 실패 → 원인 못 찾음 → 범위 넓혀 2번째 분석 → 리포트까지 워커와 같은 순서로 불러 봄 (`ToolApiIntegrationTest`, 실제 PostgreSQL)
+- LangGraph 그래프: 가짜 도구로 갈림길 6가지(통과, 파일 없음, 첫 분석에 찾음, 두 번째에 찾음, 끝까지 못 찾음, 불안정) 확인 (`agent/tests/test_graph.py`)
+- 큐: 실제 PostgreSQL 에 Spring 의 Flyway 스크립트로 테이블을 만들고, 중복 등록·재시도·측정 작업 제외·워커 4개 동시 꺼내기 확인 (`agent/tests/test_job_queue.py`)
+- n8n: 실제 n8n 3.4.4 에 워크플로를 불러와, 서명이 틀린 요청·닫힌 PR·초안 PR 은 버리고 정상 PR 만 FastAPI 를 거쳐 큐에 들어가는 것 확인
+- **아직**: 실제 모델·실제 GitHub PR 로 n8n 부터 코멘트까지 한 번에 돌린 기록, 기본 모드와 처리 시간 비교
 
 ## 웹 화면
 
@@ -234,7 +304,18 @@ JDK 21 이 있으면 `./gradlew bootRun --args='--spring.profiles.active=eval'` 
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
+- 도구 API(`ToolApiIntegrationTest`): 토큰 확인, 순서가 틀린 호출은 409, 원인 못 찾음 → 범위 넓혀 다시 분석 → 리포트, 같은 단계를 다시 불러도 LLM 을 다시 안 부르는지.
+
+파이썬(LangGraph 워커·FastAPI):
+
+```bash
+cd agent && pip install -r requirements-dev.txt
+pytest tests -q                                  # 그래프 갈림길·루프, FastAPI, 도구 호출 모양, 워커
+docker run -d --rm -p 5434:5432 -e POSTGRES_PASSWORD=t pgvector/pgvector:pg17
+TEST_DATABASE_URL=postgresql://postgres:t@localhost:5434/postgres pytest tests -q   # 큐까지
+```
 
 ## 기술
 
 Java 21 · Spring Boot 4.2 · Spring AI 2.1 (Ollama · Anthropic · OpenAI · Google GenAI) · Spring Security · PostgreSQL + pgvector · Flyway · JavaParser · Testcontainers · React 19 + TypeScript + Vite · Recharts
+LangGraph 모드: Python 3.12 · LangGraph 1.2 · FastAPI · psycopg 3 · n8n 3.4

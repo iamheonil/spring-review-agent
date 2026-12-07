@@ -91,6 +91,12 @@ review:
     light-max-lines: 40
   slack:
     webhook-url: ${SLACK_WEBHOOK_URL:}
+  # LangGraph 워커(agent/)가 /internal/tools 를 부를 때 쓰는 비밀값. 비우면 도구 API 가 꺼진다
+  agent:
+    token: ${AGENT_TOKEN:}
+  worker:
+    # LangGraph 워커가 큐를 꺼내 갈 때는 false 로 둔다 (같은 작업을 두 워커가 잡지 않게)
+    enabled: ${REVIEW_WORKER_ENABLED:true}
 
 management:
   endpoints:

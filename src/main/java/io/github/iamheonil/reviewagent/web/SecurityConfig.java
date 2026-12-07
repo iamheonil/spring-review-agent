@@ -37,12 +37,13 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/webhooks/**", "/actuator/health").permitAll()
+                        .requestMatchers("/webhooks/**", "/internal/tools/**", "/actuator/health").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/me").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())   // React 정적 파일. 데이터는 전부 /api 뒤에 있다
-                // React 가 XSRF-TOKEN 쿠키를 읽어 X-XSRF-TOKEN 헤더로 돌려준다. 웹훅은 서명으로 확인하므로 제외
-                .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/webhooks/**"))
+                // React 가 XSRF-TOKEN 쿠키를 읽어 X-XSRF-TOKEN 헤더로 돌려준다.
+                // 웹훅은 서명으로, 도구 API(LangGraph 워커용)는 X-Agent-Token 으로 확인하므로 제외
+                .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/webhooks/**", "/internal/tools/**"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .securityContext(c -> c.securityContextRepository(securityContextRepository()))
                 .formLogin(f -> f.disable())

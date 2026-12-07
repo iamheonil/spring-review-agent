@@ -33,6 +33,12 @@ public class LlmFailureAnalyzer implements FailureAnalyzer {
 
     @Override
     public FailureAnalysis analyze(List<FileDiff> files, ImpactResult impact, TestRunResult failedRun, String model) {
+        return analyze(files, impact, failedRun, model, null);
+    }
+
+    @Override
+    public FailureAnalysis analyze(List<FileDiff> files, ImpactResult impact, TestRunResult failedRun, String model,
+                                   String widerContext) {
         String code = files.stream()
                 .map(f -> "### " + f.path() + "\n" + f.numbered(MAX_LINES_PER_FILE))
                 .collect(Collectors.joining("\n\n"));
@@ -50,6 +56,14 @@ public class LlmFailureAnalyzer implements FailureAnalyzer {
                 %s
                 """.formatted(String.join("\n", failedRun.failures()), failedRun.outputTail(),
                 String.join("\n", impact.paths()), code);
+        if (widerContext != null && !widerContext.isBlank()) {
+            // 앞선 분석에서 원인 줄을 못 찾았을 때: 바뀐 줄 주변만으로는 부족하니 파일 전체와 실패한 테스트를 같이 준다
+            prompt += """
+
+                    [더 넓은 코드] (앞선 분석에서 원인을 못 찾아 범위를 넓혔다. 여기서도 "+" 줄만 suspects 로 고른다)
+                    %s
+                    """.formatted(widerContext);
+        }
 
         ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt().user(prompt);
         if (model != null) {

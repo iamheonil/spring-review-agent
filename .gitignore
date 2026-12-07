@@ -7,3 +7,6 @@ out/
 .env
 eval-results/
 data/
+__pycache__/
+.pytest_cache/
+.venv/

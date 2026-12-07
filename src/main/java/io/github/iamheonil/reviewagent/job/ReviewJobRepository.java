@@ -122,6 +122,15 @@ public class ReviewJobRepository {
                 .update();
     }
 
+    public Optional<ReviewJob> find(long id) {
+        return jdbc.sql("SELECT id, repository, pr_number, head_sha, attempts FROM review_job WHERE id = :id")
+                .param("id", id)
+                .query((rs, n) -> new ReviewJob(
+                        rs.getLong("id"), rs.getString("repository"), rs.getInt("pr_number"),
+                        rs.getString("head_sha"), rs.getInt("attempts")))
+                .optional();
+    }
+
     public Optional<String> statusOf(long id) {
         return jdbc.sql("SELECT status FROM review_job WHERE id = :id").param("id", id).query(String.class).optional();
     }
