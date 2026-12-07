@@ -1,0 +1,15 @@
+{
+  "title": "컨트롤러에서 장바구니 합계·배송비 계산",
+  "findings": [
+    {
+      "ruleId": "CTRL-001",
+      "path": "src/main/java/com/example/shop/cart/CartItemController.java",
+      "match": [
+        "sum += item.getQuantity() * unitPrice;",
+        "return sum >= 50_000 ? sum : sum + 3_000;",
+        "if (item.getMemberId() == memberId) {",
+        "for (CartItem item : cartItemService.findAll(0, 100)) {"
+      ]
+    }
+  ]
+}

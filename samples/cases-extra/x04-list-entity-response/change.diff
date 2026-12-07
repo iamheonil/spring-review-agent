@@ -1,0 +1,16 @@
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..06c0f61 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -26,6 +26,11 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @GetMapping("/all")
++    public List<Product> all() {
++        return productService.findAll(0, 100);
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));

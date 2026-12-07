@@ -1,0 +1,10 @@
+{
+  "title": "MyBatis ${} 를 WHERE 에 (상품)",
+  "findings": [
+    {
+      "ruleId": "SEC-001",
+      "path": "src/main/resources/mapper/ProductMapper.xml",
+      "match": "'${code}'"
+    }
+  ]
+}

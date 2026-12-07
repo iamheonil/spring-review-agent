@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/example/shop/member/MemberServiceImpl.java b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+index a187813..bd3ae79 100644
+--- a/src/main/java/com/example/shop/member/MemberServiceImpl.java
++++ b/src/main/java/com/example/shop/member/MemberServiceImpl.java
+@@ -26,7 +26,7 @@ public class MemberServiceImpl implements MemberService {
+         member.setName(request.name());
+         member.setGrade(request.grade());
+         memberMapper.insert(member);
+-        log.info("member created id={}", member.getId());
++        log.info("member created id={} email={} name={}", member.getId(), member.getEmail(), member.getName());
+         return member;
+     }
+ 

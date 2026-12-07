@@ -1,0 +1,10 @@
+{
+  "title": "JWT 비밀값 하드코딩",
+  "findings": [
+    {
+      "ruleId": "SEC-002",
+      "path": "src/main/java/com/example/shop/member/TokenSigner.java",
+      "match": "JWT_SECRET = \""
+    }
+  ]
+}

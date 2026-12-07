@@ -1,0 +1,10 @@
+{
+  "title": "목록을 엔티티 그대로 응답 (상품)",
+  "findings": [
+    {
+      "ruleId": "CTRL-003",
+      "path": "src/main/java/com/example/shop/product/ProductController.java",
+      "match": "public List<Product> all()"
+    }
+  ]
+}

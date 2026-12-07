@@ -1,0 +1,10 @@
+{
+  "title": "수정 API 에 @Valid 빠짐 (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "CTRL-002",
+      "path": "src/main/java/com/example/shop/coupon/CouponController.java",
+      "match": "@RequestBody CouponRequest request"
+    }
+  ]
+}

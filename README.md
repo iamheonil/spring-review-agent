@@ -241,6 +241,7 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 | `samples/cases` | 10 | 18 | 처음 만든 묶음. 1·2회차 측정에 썼고, **1회차 뒤 이걸 보고 고쳤음** |
 | `samples/cases-holdout` | 12 | 21 | 고칠 때 보지 않은 묶음 (2026-12-07). 같은 규칙을 다른 모양·다른 도메인으로 9개, 정상 변경 2개, 쿠폰 할인 상한 버그 1개 |
 | `samples/cases-large` | 3 | 75 | 파일 25개짜리 PR 3개. 많은 정상 변경 사이의 위반 3개씩(2개 PR), 위반 없는 큰 PR 1개. 파일당 처리 시간도 봄 |
+| `samples/cases-extra` | 20 | 24 | 지적 케이스를 늘린 묶음 (2026-12-07, 3회차 결과를 본 뒤 만듦). 12개 규칙 모두 위반 1~2개씩(정답 17개), 위반처럼 보이지만 정상인 변경 3개, GOLD 할인 버그 1개. holdout 을 보고 고치더라도 이 묶음은 처음 보는 케이스로 남김 |
 
 `docker compose run --rm -e EVAL_CASES_DIR=samples/cases-holdout eval` 처럼 묶음을 골라 잽니다. 아래 표의 1·2회차는 처음 묶음(`samples/cases`), 3회차는 고칠 때 안 본 묶음(`samples/cases-holdout`)입니다.
 

@@ -1,0 +1,23 @@
+diff --git a/src/main/java/com/example/shop/member/TokenSigner.java b/src/main/java/com/example/shop/member/TokenSigner.java
+new file mode 100644
+index 0000000..04a75da
+--- /dev/null
++++ b/src/main/java/com/example/shop/member/TokenSigner.java
+@@ -0,0 +1,17 @@
++package com.example.shop.member;
++
++import java.nio.charset.StandardCharsets;
++import java.util.Base64;
++
++import org.springframework.stereotype.Component;
++
++@Component
++public class TokenSigner {
++
++    private static final String JWT_SECRET = "c2hvcC1kZW1vLWp3dC1zZWNyZXQta2V5LTIwMjY=";
++
++    public String sign(String payload) {
++        byte[] key = Base64.getDecoder().decode(JWT_SECRET);
++        return payload + "." + key.length;
++    }
++}

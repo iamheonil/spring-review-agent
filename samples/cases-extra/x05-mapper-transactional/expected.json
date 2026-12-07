@@ -1,0 +1,10 @@
+{
+  "title": "Mapper 인터페이스에 @Transactional (리뷰)",
+  "findings": [
+    {
+      "ruleId": "SVC-001",
+      "path": "src/main/java/com/example/shop/review/ReviewMapper.java",
+      "match": "    @Transactional"
+    }
+  ]
+}

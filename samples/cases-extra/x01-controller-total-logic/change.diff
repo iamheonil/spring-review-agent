@@ -1,0 +1,22 @@
+diff --git a/src/main/java/com/example/shop/cart/CartItemController.java b/src/main/java/com/example/shop/cart/CartItemController.java
+index e23140a..b66aef9 100644
+--- a/src/main/java/com/example/shop/cart/CartItemController.java
++++ b/src/main/java/com/example/shop/cart/CartItemController.java
+@@ -26,6 +26,17 @@ public class CartItemController {
+         return CartItemResponse.from(cartItemService.create(request));
+     }
+ 
++    @GetMapping("/total")
++    public long total(@RequestParam long memberId, @RequestParam long unitPrice) {
++        long sum = 0;
++        for (CartItem item : cartItemService.findAll(0, 100)) {
++            if (item.getMemberId() == memberId) {
++                sum += item.getQuantity() * unitPrice;
++            }
++        }
++        return sum >= 50_000 ? sum : sum + 3_000;
++    }
++
+     @GetMapping("/{id}")
+     public CartItemResponse get(@PathVariable long id) {
+         return CartItemResponse.from(cartItemService.findById(id));

@@ -1,0 +1,21 @@
+{
+  "title": "새 컴포넌트에 @Autowired 필드 2개 (장바구니)",
+  "findings": [
+    {
+      "ruleId": "DI-001",
+      "path": "src/main/java/com/example/shop/cart/CartCleanupJob.java",
+      "match": [
+        "@Autowired",
+        "private CartItemMapper cartItemMapper;"
+      ]
+    },
+    {
+      "ruleId": "DI-001",
+      "path": "src/main/java/com/example/shop/cart/CartCleanupJob.java",
+      "match": [
+        "@Autowired",
+        "private MemberMapper memberMapper;"
+      ]
+    }
+  ]
+}

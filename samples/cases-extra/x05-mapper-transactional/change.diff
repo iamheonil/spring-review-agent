@@ -1,0 +1,17 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewMapper.java b/src/main/java/com/example/shop/review/ReviewMapper.java
+index c3bbb0c..3ce6c4a 100644
+--- a/src/main/java/com/example/shop/review/ReviewMapper.java
++++ b/src/main/java/com/example/shop/review/ReviewMapper.java
+@@ -4,10 +4,12 @@ import java.util.List;
+ 
+ import org.apache.ibatis.annotations.Mapper;
+ import org.apache.ibatis.annotations.Param;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ @Mapper
+ public interface ReviewMapper {
+ 
++    @Transactional
+     void insert(Review review);
+ 
+     Review findById(@Param("id") long id);

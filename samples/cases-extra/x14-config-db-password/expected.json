@@ -1,0 +1,10 @@
+{
+  "title": "설정 클래스에 DB 비밀번호",
+  "findings": [
+    {
+      "ruleId": "SEC-002",
+      "path": "src/main/java/com/example/shop/config/ReportDbConfig.java",
+      "match": "reportDbPassword = \""
+    }
+  ]
+}

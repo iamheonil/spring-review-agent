@@ -1,0 +1,28 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewStatsRepository.java b/src/main/java/com/example/shop/review/ReviewStatsRepository.java
+new file mode 100644
+index 0000000..3c8f690
+--- /dev/null
++++ b/src/main/java/com/example/shop/review/ReviewStatsRepository.java
+@@ -0,0 +1,22 @@
++package com.example.shop.review;
++
++import java.util.List;
++import java.util.Map;
++
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++@Repository
++public class ReviewStatsRepository {
++
++    private final JdbcTemplate jdbcTemplate;
++
++    public ReviewStatsRepository(JdbcTemplate jdbcTemplate) {
++        this.jdbcTemplate = jdbcTemplate;
++    }
++
++    public List<Map<String, Object>> latest(String productCode) {
++        return jdbcTemplate.queryForList(
++                "SELECT * FROM reviews WHERE product_code = ? ORDER BY id DESC LIMIT 20", productCode);
++    }
++}

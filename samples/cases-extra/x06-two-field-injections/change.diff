@@ -1,0 +1,25 @@
+diff --git a/src/main/java/com/example/shop/cart/CartCleanupJob.java b/src/main/java/com/example/shop/cart/CartCleanupJob.java
+new file mode 100644
+index 0000000..cb6bfa7
+--- /dev/null
++++ b/src/main/java/com/example/shop/cart/CartCleanupJob.java
+@@ -0,0 +1,19 @@
++package com.example.shop.cart;
++
++import com.example.shop.member.MemberMapper;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.stereotype.Component;
++
++@Component
++public class CartCleanupJob {
++
++    @Autowired
++    private CartItemMapper cartItemMapper;
++
++    @Autowired
++    private MemberMapper memberMapper;
++
++    public int countOldItems() {
++        return cartItemMapper.findAll(100, 0).size();
++    }
++}

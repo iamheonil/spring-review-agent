@@ -1,0 +1,37 @@
+diff --git a/src/main/java/com/example/shop/member/PasswordResetService.java b/src/main/java/com/example/shop/member/PasswordResetService.java
+new file mode 100644
+index 0000000..0f6185e
+--- /dev/null
++++ b/src/main/java/com/example/shop/member/PasswordResetService.java
+@@ -0,0 +1,31 @@
++package com.example.shop.member;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
++
++@Service
++public class PasswordResetService {
++
++    private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
++
++    private final MemberMapper memberMapper;
++    private final String resetSecret;
++
++    public PasswordResetService(MemberMapper memberMapper, @Value("${shop.reset-secret}") String resetSecret) {
++        this.memberMapper = memberMapper;
++        this.resetSecret = resetSecret;
++    }
++
++    @Transactional(readOnly = true)
++    public String issueResetCode(long memberId) {
++        Member member = memberMapper.findById(memberId);
++        if (member == null) {
++            throw new MemberNotFoundException(memberId);
++        }
++        log.info("password reset requested memberId={}", memberId);
++        return Integer.toHexString((resetSecret + memberId).hashCode());
++    }
++}

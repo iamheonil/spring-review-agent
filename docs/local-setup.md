@@ -131,6 +131,7 @@ Remove-Item Env:CHAT_MODEL
 |---|---|---|---|---|
 | `samples/cases` | 10 | 18 | 1·2회차와 같은 조건 (비교용) | 약 30분 |
 | `samples/cases-holdout` | 12 | 21 | 고칠 때 안 본 위반 9개 + 정상 변경 2개 + 로직 버그 1개 | 약 35분 |
+| `samples/cases-extra` | 20 | 24 | 지적 케이스를 늘린 묶음: 규칙 12개 모두 위반 1~2개씩(17개), 헷갈리는 정상 변경 3개, 버그 1개 | 약 40분 |
 | `samples/cases-large` | 3 | 75 | 파일 25개짜리 PR 3개. 정상 변경 사이에 숨은 위반 6개, 위반 없는 큰 PR 1개 | 약 2시간 |
 
 (예상 시간은 2회차 실측 1,722초 ÷ 18파일 ≈ 파일당 96초로 어림잡은 값입니다)
@@ -140,6 +141,7 @@ Remove-Item Env:CHAT_MODEL
 ```powershell
 git pull
 docker compose run --rm --build -e EVAL_CASES_DIR=samples/cases-holdout eval   # 고칠 때 안 본 12개
+docker compose run --rm -e EVAL_CASES_DIR=samples/cases-extra eval             # 지적 케이스 20개
 docker compose run --rm -e EVAL_CASES_DIR=samples/cases-large eval             # 큰 PR 3개 (오래 걸림)
 ```
 

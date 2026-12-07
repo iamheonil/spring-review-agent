@@ -1,0 +1,19 @@
+diff --git a/src/main/java/com/example/shop/coupon/CouponCodeParser.java b/src/main/java/com/example/shop/coupon/CouponCodeParser.java
+new file mode 100644
+index 0000000..40d7c1a
+--- /dev/null
++++ b/src/main/java/com/example/shop/coupon/CouponCodeParser.java
+@@ -0,0 +1,13 @@
++package com.example.shop.coupon;
++
++import org.springframework.stereotype.Component;
++
++@Component
++public class CouponCodeParser {
++
++    public int percentOf(String code) {
++        int percent = 0;
++        try { percent = Integer.parseInt(code.substring(code.lastIndexOf('-') + 1)); } catch (NumberFormatException ignored) { }
++        return percent;
++    }
++}

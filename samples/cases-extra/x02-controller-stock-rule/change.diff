@@ -1,0 +1,20 @@
+diff --git a/src/main/java/com/example/shop/product/ProductController.java b/src/main/java/com/example/shop/product/ProductController.java
+index 8fe38a5..10a1d3e 100644
+--- a/src/main/java/com/example/shop/product/ProductController.java
++++ b/src/main/java/com/example/shop/product/ProductController.java
+@@ -26,6 +26,15 @@ public class ProductController {
+         return ProductResponse.from(productService.create(request));
+     }
+ 
++    @GetMapping("/{id}/orderable")
++    public boolean orderable(@PathVariable long id, @RequestParam int quantity) {
++        Product product = productService.findById(id);
++        if (product.getStock() < quantity || product.getPrice() * quantity > 10_000_000) {
++            return false;
++        }
++        return true;
++    }
++
+     @GetMapping("/{id}")
+     public ProductResponse get(@PathVariable long id) {
+         return ProductResponse.from(productService.findById(id));

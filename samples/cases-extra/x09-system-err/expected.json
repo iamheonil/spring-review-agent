@@ -1,0 +1,10 @@
+{
+  "title": "System.err 로 출력 (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "ERR-002",
+      "path": "src/main/java/com/example/shop/coupon/CouponServiceImpl.java",
+      "match": "System.err.println"
+    }
+  ]
+}

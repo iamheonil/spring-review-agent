@@ -1,0 +1,10 @@
+{
+  "title": "주석만 있는 catch (리뷰)",
+  "findings": [
+    {
+      "ruleId": "ERR-001",
+      "path": "src/main/java/com/example/shop/review/ReviewServiceImpl.java",
+      "match": "catch (NullPointerException e)"
+    }
+  ]
+}

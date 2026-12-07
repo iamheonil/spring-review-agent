@@ -1,0 +1,16 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewServiceImpl.java b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+index ffabe96..52bfae4 100644
+--- a/src/main/java/com/example/shop/review/ReviewServiceImpl.java
++++ b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+@@ -24,6 +24,11 @@ public class ReviewServiceImpl implements ReviewService {
+         Review review = new Review();
+         review.setProductCode(request.productCode());
+         review.setRating(request.rating());
++        try {
++            review.setContent(request.content().strip());
++        } catch (NullPointerException e) {
++            // 내용이 없으면 무시
++        }
+         review.setContent(request.content());
+         reviewMapper.insert(review);
+         log.info("review created id={}", review.getId());

@@ -1,0 +1,28 @@
+diff --git a/src/main/java/com/example/shop/product/ProductMapper.java b/src/main/java/com/example/shop/product/ProductMapper.java
+index ba04426..dcbec3b 100644
+--- a/src/main/java/com/example/shop/product/ProductMapper.java
++++ b/src/main/java/com/example/shop/product/ProductMapper.java
+@@ -10,6 +10,8 @@ public interface ProductMapper {
+ 
+     void insert(Product product);
+ 
++    Product findByCode(@Param("code") String code);
++
+     Product findById(@Param("id") long id);
+ 
+     List<Product> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/resources/mapper/ProductMapper.xml b/src/main/resources/mapper/ProductMapper.xml
+index 8d76ab7..ab7b9f0 100644
+--- a/src/main/resources/mapper/ProductMapper.xml
++++ b/src/main/resources/mapper/ProductMapper.xml
+@@ -19,4 +19,10 @@
+          ORDER BY id DESC
+          LIMIT #{limit} OFFSET #{offset}
+     </select>
++    <select id="findByCode" resultType="com.example.shop.product.Product">
++        SELECT id, code, name, price, stock
++          FROM products
++         WHERE code = '${code}'
++         LIMIT 1
++    </select>
+ </mapper>

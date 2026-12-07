@@ -1,0 +1,16 @@
+{
+  "title": "목록 조회에 건수 제한 없음 (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "SQL-002",
+      "path": "src/main/resources/mapper/CouponMapper.xml",
+      "match": [
+        "<select id=\"findActive\"",
+        "SELECT id, code, percent, max_discount AS maxDiscount",
+        "FROM coupons",
+        "WHERE percent &gt; 0",
+        "ORDER BY percent DESC"
+      ]
+    }
+  ]
+}

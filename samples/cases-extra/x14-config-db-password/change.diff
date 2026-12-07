@@ -1,0 +1,24 @@
+diff --git a/src/main/java/com/example/shop/config/ReportDbConfig.java b/src/main/java/com/example/shop/config/ReportDbConfig.java
+new file mode 100644
+index 0000000..c7f5ab8
+--- /dev/null
++++ b/src/main/java/com/example/shop/config/ReportDbConfig.java
+@@ -0,0 +1,18 @@
++package com.example.shop.config;
++
++import org.springframework.context.annotation.Configuration;
++
++@Configuration
++public class ReportDbConfig {
++
++    private String reportDbUrl = "jdbc:h2:mem:report";
++    private String reportDbPassword = "report!2026";
++
++    public String url() {
++        return reportDbUrl;
++    }
++
++    public String password() {
++        return reportDbPassword;
++    }
++}

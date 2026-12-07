@@ -1,0 +1,10 @@
+{
+  "title": "비밀번호가 든 요청 객체를 통째로 로그",
+  "findings": [
+    {
+      "ruleId": "LOG-001",
+      "path": "src/main/java/com/example/shop/member/LoginAuditor.java",
+      "match": "login failed request={}"
+    }
+  ]
+}

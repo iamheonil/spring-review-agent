@@ -8,6 +8,8 @@
   cases          처음 10개. 1회차 측정 뒤 이 케이스를 보고 고쳤으므로 개선 효과를 말할 때는 아래 holdout 으로 다시 잰다
   cases-holdout  고칠 때 보지 않은 12개 (2026-12-07). 같은 규칙을 다른 모양·다른 도메인으로, 정상 변경 2개, 로직 버그 1개
   cases-large    파일이 25개씩 바뀌는 큰 PR 3개. 많은 정상 변경 사이에서 위반 몇 개를 찾는지, 파일당 시간이 얼마인지
+  cases-extra    지적 케이스를 늘린 20개 (2026-12-07, holdout 3회차 결과를 본 뒤 만듦). 12개 규칙 모두 위반 1~2개씩,
+                 위반처럼 보이지만 정상인 변경 3개, 로직 버그 1개. holdout 을 보고 고치더라도 이 묶음은 처음 보는 케이스로 남긴다
 
 expected.json
   findings : 있어야 하는 지적 [{ruleId, path, match}] (match(문자열 또는 문자열 목록)가 들어 있는 '추가된 줄'의 줄 번호와 맞춰 본다)
@@ -477,6 +479,322 @@ def l03(w):  # 위반 없는 큰 변경: 다섯 도메인에 개수 조회 + 페
     return {"findings": []}
 
 
+# ── cases-extra: 지적 케이스 늘리기 ──────────────────────────────────────────
+
+def x01(w):  # 컨트롤러에서 합계 계산 (비즈니스 로직)
+    f = files(w, "cart")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @GetMapping("/total")\n    public long total(@RequestParam long memberId, @RequestParam long unitPrice) {\n'
+         "        long sum = 0;\n"
+         "        for (CartItem item : cartItemService.findAll(0, 100)) {\n"
+         "            if (item.getMemberId() == memberId) {\n"
+         "                sum += item.getQuantity() * unitPrice;\n"
+         "            }\n        }\n"
+         "        return sum >= 50_000 ? sum : sum + 3_000;\n    }\n\n"
+         '    @GetMapping("/{id}")')
+    return {"findings": [{"ruleId": "CTRL-001", "path": f["ctrl_p"],
+                          "match": ["sum += item.getQuantity() * unitPrice;", "return sum >= 50_000 ? sum : sum + 3_000;",
+                                    "if (item.getMemberId() == memberId) {", "for (CartItem item : cartItemService.findAll(0, 100)) {"]}]}
+
+
+def x02(w):  # 컨트롤러에서 재고 규칙 검사
+    f = files(w, "product")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @GetMapping("/{id}/orderable")\n    public boolean orderable(@PathVariable long id, @RequestParam int quantity) {\n'
+         "        Product product = productService.findById(id);\n"
+         "        if (product.getStock() < quantity || product.getPrice() * quantity > 10_000_000) {\n"
+         "            return false;\n        }\n        return true;\n    }\n\n"
+         '    @GetMapping("/{id}")')
+    return {"findings": [{"ruleId": "CTRL-001", "path": f["ctrl_p"],
+                          "match": "if (product.getStock() < quantity || product.getPrice() * quantity > 10_000_000) {"}]}
+
+
+def x03(w):  # 수정 API 에 @Valid 빠짐
+    f = files(w, "coupon")
+    edit(f["ctrl"], "import org.springframework.web.bind.annotation.PostMapping;",
+         "import org.springframework.web.bind.annotation.PostMapping;\nimport org.springframework.web.bind.annotation.PutMapping;")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @PutMapping("/{id}")\n    public CouponResponse replace(@PathVariable long id, @RequestBody CouponRequest request) {\n'
+         "        couponService.findById(id);\n        return CouponResponse.from(couponService.create(request));\n    }\n\n"
+         '    @GetMapping("/{id}")')
+    return {"findings": [{"ruleId": "CTRL-002", "path": f["ctrl_p"], "match": "@RequestBody CouponRequest request"}]}
+
+
+def x04(w):  # 목록을 엔티티 그대로 응답
+    f = files(w, "product")
+    edit(f["ctrl"], '    @GetMapping("/{id}")',
+         '    @GetMapping("/all")\n    public List<Product> all() {\n        return productService.findAll(0, 100);\n    }\n\n'
+         '    @GetMapping("/{id}")')
+    return {"findings": [{"ruleId": "CTRL-003", "path": f["ctrl_p"], "match": "public List<Product> all()"}]}
+
+
+def x05(w):  # Mapper 인터페이스에 @Transactional
+    f = files(w, "review")
+    edit(f["mapper"], "import org.apache.ibatis.annotations.Param;",
+         "import org.apache.ibatis.annotations.Param;\nimport org.springframework.transaction.annotation.Transactional;")
+    edit(f["mapper"], "    void insert(Review review);", "    @Transactional\n    void insert(Review review);")
+    return {"findings": [{"ruleId": "SVC-001", "path": f["mapper_p"], "match": "    @Transactional"}]}
+
+
+def x06(w):  # 새 컴포넌트에 필드 주입 2개
+    write(w / J / "cart/CartCleanupJob.java", """package com.example.shop.cart;
+
+import com.example.shop.member.MemberMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CartCleanupJob {
+
+    @Autowired
+    private CartItemMapper cartItemMapper;
+
+    @Autowired
+    private MemberMapper memberMapper;
+
+    public int countOldItems() {
+        return cartItemMapper.findAll(100, 0).size();
+    }
+}
+""")
+    p = f"{J}/cart/CartCleanupJob.java"
+    return {"findings": [
+        # 애너테이션 줄과 필드 줄은 하나의 선언이라 둘 다 정답 (07 과 같은 기준)
+        {"ruleId": "DI-001", "path": p, "match": ["@Autowired", "private CartItemMapper cartItemMapper;"]},
+        {"ruleId": "DI-001", "path": p, "match": ["@Autowired", "private MemberMapper memberMapper;"]},
+    ]}
+
+
+def x07(w):  # 주석만 있는 catch
+    f = files(w, "review")
+    edit(f["impl"], "        review.setRating(request.rating());\n",
+         "        review.setRating(request.rating());\n"
+         "        try {\n            review.setContent(request.content().strip());\n"
+         "        } catch (NullPointerException e) {\n            // 내용이 없으면 무시\n        }\n")
+    return {"findings": [{"ruleId": "ERR-001", "path": f["impl_p"], "match": "catch (NullPointerException e)"}]}
+
+
+def x08(w):  # 한 줄짜리 빈 catch
+    write(w / J / "coupon/CouponCodeParser.java", """package com.example.shop.coupon;
+
+import org.springframework.stereotype.Component;
+
+@Component
+public class CouponCodeParser {
+
+    public int percentOf(String code) {
+        int percent = 0;
+        try { percent = Integer.parseInt(code.substring(code.lastIndexOf('-') + 1)); } catch (NumberFormatException ignored) { }
+        return percent;
+    }
+}
+""")
+    return {"findings": [{"ruleId": "ERR-001", "path": f"{J}/coupon/CouponCodeParser.java", "match": "catch (NumberFormatException ignored)"}]}
+
+
+def x09(w):  # System.err
+    f = files(w, "coupon")
+    edit(f["impl"], '        log.info("coupon created id={}", coupon.getId());',
+         '        System.err.println("coupon created: " + coupon.getCode());')
+    return {"findings": [{"ruleId": "ERR-002", "path": f["impl_p"], "match": "System.err.println"}]}
+
+
+def x10(w):  # 로그에 이메일 (개인정보)
+    f = files(w, "member")
+    edit(f["impl"], '        log.info("member created id={}", member.getId());',
+         '        log.info("member created id={} email={} name={}", member.getId(), member.getEmail(), member.getName());')
+    return {"findings": [{"ruleId": "LOG-001", "path": f["impl_p"], "match": "email={}"}]}
+
+
+def x11(w):  # 비밀번호가 든 요청 객체를 통째로 로그
+    write(w / J / "member/LoginRequest.java", """package com.example.shop.member;
+
+public record LoginRequest(String email, String password) {
+}
+""")
+    write(w / J / "member/LoginAuditor.java", """package com.example.shop.member;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class LoginAuditor {
+
+    private static final Logger log = LoggerFactory.getLogger(LoginAuditor.class);
+
+    public void failed(LoginRequest request) {
+        log.warn("login failed request={}", request);
+    }
+}
+""")
+    return {"findings": [{"ruleId": "LOG-001", "path": f"{J}/member/LoginAuditor.java", "match": "login failed request={}"}]}
+
+
+def x12(w):  # MyBatis ${} 를 WHERE 에
+    f = files(w, "product")
+    edit(f["xml"], "</mapper>",
+         '    <select id="findByCode" resultType="com.example.shop.product.Product">\n'
+         "        SELECT id, code, name, price, stock\n          FROM products\n"
+         "         WHERE code = '${code}'\n         LIMIT 1\n    </select>\n</mapper>")
+    edit(f["mapper"], "    Product findById(", '    Product findByCode(@Param("code") String code);\n\n    Product findById(')
+    return {"findings": [{"ruleId": "SEC-001", "path": f["xml_p"], "match": "'${code}'"}]}
+
+
+def x13(w):  # JWT 비밀값 하드코딩
+    write(w / J / "member/TokenSigner.java", """package com.example.shop.member;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+import org.springframework.stereotype.Component;
+
+@Component
+public class TokenSigner {
+
+    private static final String JWT_SECRET = "c2hvcC1kZW1vLWp3dC1zZWNyZXQta2V5LTIwMjY=";
+
+    public String sign(String payload) {
+        byte[] key = Base64.getDecoder().decode(JWT_SECRET);
+        return payload + "." + key.length;
+    }
+}
+""")
+    return {"findings": [{"ruleId": "SEC-002", "path": f"{J}/member/TokenSigner.java", "match": 'JWT_SECRET = "'}]}
+
+
+def x14(w):  # 설정 클래스에 DB 비밀번호
+    write(w / J / "config/ReportDbConfig.java", """package com.example.shop.config;
+
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class ReportDbConfig {
+
+    private String reportDbUrl = "jdbc:h2:mem:report";
+    private String reportDbPassword = "report!2026";
+
+    public String url() {
+        return reportDbUrl;
+    }
+
+    public String password() {
+        return reportDbPassword;
+    }
+}
+""")
+    return {"findings": [{"ruleId": "SEC-002", "path": f"{J}/config/ReportDbConfig.java", "match": 'reportDbPassword = "'}]}
+
+
+def x15(w):  # JdbcTemplate 쿼리에 SELECT *
+    write(w / J / "review/ReviewStatsRepository.java", """package com.example.shop.review;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ReviewStatsRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public ReviewStatsRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public List<Map<String, Object>> latest(String productCode) {
+        return jdbcTemplate.queryForList(
+                "SELECT * FROM reviews WHERE product_code = ? ORDER BY id DESC LIMIT 20", productCode);
+    }
+}
+""")
+    return {"findings": [{"ruleId": "SQL-001", "path": f"{J}/review/ReviewStatsRepository.java", "match": "SELECT * FROM reviews"}]}
+
+
+def x16(w):  # 건수 제한 없는 목록 (쿠폰)
+    f = files(w, "coupon")
+    edit(f["xml"], "</mapper>",
+         '    <select id="findActive" resultType="com.example.shop.coupon.Coupon">\n'
+         "        SELECT id, code, percent, max_discount AS maxDiscount\n"
+         "          FROM coupons\n"
+         "         WHERE percent &gt; 0\n"
+         "         ORDER BY percent DESC\n"
+         "    </select>\n</mapper>")
+    edit(f["mapper"], "    List<Coupon> findAll(", "    List<Coupon> findActive();\n\n    List<Coupon> findAll(")
+    return {"findings": [{"ruleId": "SQL-002", "path": f["xml_p"],
+                          "match": ['<select id="findActive"', "SELECT id, code, percent, max_discount AS maxDiscount",
+                                    "FROM coupons", "WHERE percent &gt; 0", "ORDER BY percent DESC"]}]}
+
+
+def x17(w):  # 정상: 예외를 감싸서 다시 던짐 (ERR 규칙처럼 보이지만 정상)
+    f = files(w, "product")
+    edit(f["impl"], "        productMapper.insert(product);\n",
+         "        try {\n            productMapper.insert(product);\n"
+         "        } catch (RuntimeException e) {\n"
+         '            log.warn("product insert failed code={}", request.code(), e);\n'
+         '            throw new IllegalStateException("상품 등록 실패: " + request.code(), e);\n'
+         "        }\n")
+    return {"findings": []}
+
+
+def x18(w):  # 정상: #{} 로 LIKE 검색 + 건수 제한 (SQL 인젝션처럼 보이지만 정상)
+    f = files(w, "review")
+    edit(f["xml"], "</mapper>",
+         '    <select id="search" resultType="com.example.shop.review.Review">\n'
+         "        SELECT id, product_code AS productCode, rating, content\n"
+         "          FROM reviews\n"
+         "         WHERE content LIKE CONCAT('%', #{keyword}, '%')\n"
+         "         ORDER BY id DESC\n"
+         "         LIMIT #{limit}\n"
+         "    </select>\n</mapper>")
+    edit(f["mapper"], "    List<Review> findAll(",
+         '    List<Review> search(@Param("keyword") String keyword, @Param("limit") int limit);\n\n    List<Review> findAll(')
+    return {"findings": []}
+
+
+def x19(w):  # 정상: 비밀값을 설정에서 읽고, 로그엔 id 만
+    write(w / J / "member/PasswordResetService.java", """package com.example.shop.member;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PasswordResetService {
+
+    private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
+
+    private final MemberMapper memberMapper;
+    private final String resetSecret;
+
+    public PasswordResetService(MemberMapper memberMapper, @Value("${shop.reset-secret}") String resetSecret) {
+        this.memberMapper = memberMapper;
+        this.resetSecret = resetSecret;
+    }
+
+    @Transactional(readOnly = true)
+    public String issueResetCode(long memberId) {
+        Member member = memberMapper.findById(memberId);
+        if (member == null) {
+            throw new MemberNotFoundException(memberId);
+        }
+        log.info("password reset requested memberId={}", memberId);
+        return Integer.toHexString((resetSecret + memberId).hashCode());
+    }
+}
+""")
+    return {"findings": []}
+
+
+def x20(w):  # 로직 버그: GOLD 할인율 5% → 3% → PriceCalculatorTest 실패
+    edit(w / J / "order/PriceCalculator.java", "            return base * 5 / 100;", "            return base * 3 / 100;")
+    return {"findings": [], "testsFail": True, "suspect": "base * 3 / 100"}
+
+
 SETS = {
     "cases": CASE_LIST,
     "cases-holdout": [
@@ -497,6 +815,28 @@ SETS = {
         ("l01-recent-list-25-files", "5개 도메인에 최근 목록 추가 (파일 25개, 위반 3개)", l01),
         ("l02-delete-25-files", "5개 도메인에 삭제 추가 (파일 25개, 위반 3개)", l02),
         ("l03-clean-count-25-files", "5개 도메인에 개수 조회·페이지 상한 (파일 25개, 위반 없음)", l03),
+    ],
+    "cases-extra": [
+        ("x01-controller-total-logic", "컨트롤러에서 장바구니 합계·배송비 계산", x01),
+        ("x02-controller-stock-rule", "컨트롤러에서 재고·금액 규칙 검사", x02),
+        ("x03-put-without-valid", "수정 API 에 @Valid 빠짐 (쿠폰)", x03),
+        ("x04-list-entity-response", "목록을 엔티티 그대로 응답 (상품)", x04),
+        ("x05-mapper-transactional", "Mapper 인터페이스에 @Transactional (리뷰)", x05),
+        ("x06-two-field-injections", "새 컴포넌트에 @Autowired 필드 2개 (장바구니)", x06),
+        ("x07-comment-only-catch", "주석만 있는 catch (리뷰)", x07),
+        ("x08-one-line-empty-catch", "한 줄짜리 빈 catch (쿠폰)", x08),
+        ("x09-system-err", "System.err 로 출력 (쿠폰)", x09),
+        ("x10-log-email", "로그에 이메일·이름 (회원)", x10),
+        ("x11-log-request-with-password", "비밀번호가 든 요청 객체를 통째로 로그", x11),
+        ("x12-mybatis-dollar-where", "MyBatis ${} 를 WHERE 에 (상품)", x12),
+        ("x13-jwt-secret", "JWT 비밀값 하드코딩", x13),
+        ("x14-config-db-password", "설정 클래스에 DB 비밀번호", x14),
+        ("x15-jdbc-select-star", "JdbcTemplate 쿼리에 SELECT * (리뷰)", x15),
+        ("x16-coupon-list-without-limit", "목록 조회에 건수 제한 없음 (쿠폰)", x16),
+        ("x17-clean-wrap-rethrow", "정상: 예외를 로그 남기고 감싸서 다시 던짐", x17),
+        ("x18-clean-like-search", "정상: #{} 로 LIKE 검색 + LIMIT", x18),
+        ("x19-clean-secret-from-config", "정상: 비밀값은 설정에서, 로그엔 id 만", x19),
+        ("x20-gold-discount-bug", "GOLD 할인율 버그 (테스트 실패 유도)", x20),
     ],
 }
 
@@ -526,11 +866,11 @@ def build(set_name):
 
 
 def main():
-    names = {"main": "cases", "holdout": "cases-holdout", "large": "cases-large"}
+    names = {"main": "cases", "holdout": "cases-holdout", "large": "cases-large", "extra": "cases-extra"}
     wanted = [names.get(a, a) for a in sys.argv[1:]] or ["cases"]
     for name in wanted:
         if name not in SETS:
-            sys.exit(f"모르는 묶음: {name} (main | holdout | large)")
+            sys.exit(f"모르는 묶음: {name} (main | holdout | large | extra)")
         build(name)
 
 

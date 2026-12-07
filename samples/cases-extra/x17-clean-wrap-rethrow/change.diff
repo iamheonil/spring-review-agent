@@ -1,0 +1,18 @@
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..c99daf8 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -26,7 +26,12 @@ public class ProductServiceImpl implements ProductService {
+         product.setName(request.name());
+         product.setPrice(request.price());
+         product.setStock(request.stock());
+-        productMapper.insert(product);
++        try {
++            productMapper.insert(product);
++        } catch (RuntimeException e) {
++            log.warn("product insert failed code={}", request.code(), e);
++            throw new IllegalStateException("상품 등록 실패: " + request.code(), e);
++        }
+         log.info("product created id={}", product.getId());
+         return product;
+     }

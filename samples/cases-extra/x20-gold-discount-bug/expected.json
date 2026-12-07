@@ -1,0 +1,6 @@
+{
+  "title": "GOLD 할인율 버그 (테스트 실패 유도)",
+  "findings": [],
+  "testsFail": true,
+  "suspect": "base * 3 / 100"
+}

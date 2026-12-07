@@ -1,0 +1,10 @@
+{
+  "title": "로그에 이메일·이름 (회원)",
+  "findings": [
+    {
+      "ruleId": "LOG-001",
+      "path": "src/main/java/com/example/shop/member/MemberServiceImpl.java",
+      "match": "email={}"
+    }
+  ]
+}

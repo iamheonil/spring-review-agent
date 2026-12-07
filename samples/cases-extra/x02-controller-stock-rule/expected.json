@@ -1,0 +1,10 @@
+{
+  "title": "컨트롤러에서 재고·금액 규칙 검사",
+  "findings": [
+    {
+      "ruleId": "CTRL-001",
+      "path": "src/main/java/com/example/shop/product/ProductController.java",
+      "match": "if (product.getStock() < quantity || product.getPrice() * quantity > 10_000_000) {"
+    }
+  ]
+}

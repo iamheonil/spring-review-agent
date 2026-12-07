@@ -1,0 +1,10 @@
+{
+  "title": "JdbcTemplate 쿼리에 SELECT * (리뷰)",
+  "findings": [
+    {
+      "ruleId": "SQL-001",
+      "path": "src/main/java/com/example/shop/review/ReviewStatsRepository.java",
+      "match": "SELECT * FROM reviews"
+    }
+  ]
+}

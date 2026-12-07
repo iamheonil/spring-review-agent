@@ -1,0 +1,10 @@
+{
+  "title": "한 줄짜리 빈 catch (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "ERR-001",
+      "path": "src/main/java/com/example/shop/coupon/CouponCodeParser.java",
+      "match": "catch (NumberFormatException ignored)"
+    }
+  ]
+}
