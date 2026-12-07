@@ -31,6 +31,7 @@ public class EvalApiController {
 
     @GetMapping("/runs")
     public List<Map<String, Object>> runs() {
+        eval.markStaleRuns();   // 끊긴 측정이 "진행 중"으로 남아 시작 버튼을 막지 않게
         return jdbc.sql("""
                         SELECT id, status, ai_provider, ai_model, total_cases, done_cases, tp, fn, fp, duration_ms,
                                error, started_at, finished_at

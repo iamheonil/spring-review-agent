@@ -13,6 +13,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -102,6 +106,7 @@ public class EvalService {
 
     /** 화면에서 측정 시작. 백그라운드에서 돌리고 측정 번호를 바로 돌려준다. 이미 돌고 있으면 예외. */
     public long startAsync() {
+        markStaleRuns();
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("측정이 이미 돌고 있습니다");
         }
@@ -154,11 +159,42 @@ public class EvalService {
 
     private Path doEvaluate(long runId) {
         KeyPool.startTracking();
+        ScheduledFuture<?> heartbeat = HEARTBEAT.scheduleAtFixedRate(() -> beat(runId), HEARTBEAT_EVERY.toSeconds(),
+                HEARTBEAT_EVERY.toSeconds(), TimeUnit.SECONDS);
         try {
             return doEvaluateTracked(runId);
         } finally {
+            heartbeat.cancel(false);
             KeyPool.stopTracking();   // 실패로 끝났을 때 스레드에 남기지 않는다
         }
+    }
+
+    /** 돌고 있는 측정은 이 간격으로 heartbeat_at 을 고친다. */
+    static final Duration HEARTBEAT_EVERY = Duration.ofSeconds(30);
+    /** 이만큼 소식이 없는 RUNNING 측정은 중간에 끊긴 것으로 본다 (명령줄 Ctrl+C, 컨테이너 종료 등). */
+    static final Duration STALE_AFTER = Duration.ofMinutes(3);
+
+    private static final ScheduledExecutorService HEARTBEAT = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "eval-heartbeat");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private void beat(long runId) {
+        try {
+            jdbc.sql("UPDATE eval_run SET heartbeat_at = now() WHERE id = :id AND status = 'RUNNING'").param("id", runId).update();
+        } catch (RuntimeException e) {
+            log.debug("측정 {} heartbeat 실패", runId, e);
+        }
+    }
+
+    /** 중간에 끊겨 RUNNING 으로 남은 측정을 FAILED 로 정리한다. 정리한 수를 돌려준다. */
+    public int markStaleRuns() {
+        return jdbc.sql("""
+                        UPDATE eval_run SET status = 'FAILED', finished_at = now(),
+                               error = '중간에 끊김 (' || :minutes || '분 넘게 소식 없음)'
+                         WHERE status = 'RUNNING' AND heartbeat_at < now() - make_interval(mins => :minutes)
+                        """).param("minutes", (int) STALE_AFTER.toMinutes()).update();
     }
 
     /** 예비 키로 넘어간 호출이 있으면 리포트에 남긴다 (모델 칸만 보면 오해하니까). */

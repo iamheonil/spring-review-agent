@@ -253,4 +253,20 @@ class WebApiIntegrationTest {
                 .andExpect(jsonPath("$[0].indexed").value(12))
                 .andExpect(jsonPath("$[0].rules[*].id", hasItem("SQL-001")));
     }
+
+    @Test
+    void 중간에_끊겨_RUNNING_으로_남은_측정은_목록을_볼_때_FAILED_로_정리한다() throws Exception {
+        jdbc.sql("DELETE FROM eval_run").update();
+        long stale = jdbc.sql("INSERT INTO eval_run (status, heartbeat_at) VALUES ('RUNNING', now() - interval '10 minutes') RETURNING id")
+                .query(Long.class).single();
+        long alive = jdbc.sql("INSERT INTO eval_run (status) VALUES ('RUNNING') RETURNING id").query(Long.class).single();
+
+        mvc.perform(get("/api/eval/runs").with(user("admin"))).andExpect(status().isOk());
+
+        assertThat(jdbc.sql("SELECT status FROM eval_run WHERE id = :id").param("id", stale).query(String.class).single())
+                .isEqualTo("FAILED");
+        assertThat(jdbc.sql("SELECT status FROM eval_run WHERE id = :id").param("id", alive).query(String.class).single())
+                .as("명령줄에서 지금 돌고 있는 측정은 건드리지 않는다").isEqualTo("RUNNING");
+        jdbc.sql("DELETE FROM eval_run").update();
+    }
 }
