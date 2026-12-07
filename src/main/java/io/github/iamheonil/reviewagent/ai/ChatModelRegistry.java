@@ -1,5 +1,6 @@
 package io.github.iamheonil.reviewagent.ai;
 
+import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -21,8 +22,11 @@ import org.springframework.ai.ollama.management.ModelManagementOptions;
 import org.springframework.ai.ollama.management.PullModelStrategy;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatModel;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatOptions;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
 /**
  * 지금 설정에 맞는 채팅 모델을 만들어 준다. 설정이 바뀌면 다음 호출부터 새 모델을 쓴다 (재시작 필요 없음).
@@ -36,6 +40,19 @@ public class ChatModelRegistry {
     private static final int MAX_RETRIES = 1;
     /** 연결 테스트는 짧게. 키·주소가 틀렸으면 바로 알고, 안 닿으면 5분이 아니라 30초 만에 끝낸다 */
     static final Duration PING_TIMEOUT = Duration.ofSeconds(30);
+    /**
+     * 로컬 Ollama 답을 기다리는 시간. GPU 없는 PC 에서 7B 모델은 파일 하나 판정에 몇 분씩 걸리고,
+     * 처음 호출 때는 모델을 메모리에 올리는 시간도 든다. 따로 정하지 않으면 RestClient 가 클래스패스의
+     * reactor-netty 를 골라 읽기 대기 10초가 걸린다 (2026-12-07 노트북에서 ReadTimeoutException)
+     */
+    static final Duration OLLAMA_TIMEOUT = Duration.ofMinutes(15);
+
+    private static ClientHttpRequestFactory ollamaRequestFactory(boolean ping) {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
+        factory.setReadTimeout(ping ? PING_TIMEOUT : OLLAMA_TIMEOUT);
+        return factory;
+    }
 
     private final AiSettingsService settings;
     private final KeyPool pool;
@@ -105,7 +122,9 @@ public class ChatModelRegistry {
         int retries = ping ? 0 : MAX_RETRIES;
         return switch (s.provider()) {
             case OLLAMA -> OllamaChatModel.builder()
-                    .ollamaApi(OllamaApi.builder().baseUrl(s.ollamaUrl()).build())
+                    .ollamaApi(OllamaApi.builder().baseUrl(s.ollamaUrl())
+                            .restClientBuilder(RestClient.builder().requestFactory(ollamaRequestFactory(ping)))
+                            .build())
                     .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0).build())
                     // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
                     .modelManagementOptions(ModelManagementOptions.builder()

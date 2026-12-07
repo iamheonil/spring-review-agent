@@ -25,6 +25,7 @@ class ChatModelRegistryTest {
     HttpServer server;
     final List<Captured> requests = new ArrayList<>();
     volatile String responseBody = "{}";
+    volatile long chatDelayMs;
 
     record Captured(String path, String authorization, String apiKeyHeader, String googKey, String body) {
     }
@@ -38,7 +39,18 @@ class ChatModelRegistryTest {
                     exchange.getRequestHeaders().getFirst("Authorization"),
                     exchange.getRequestHeaders().getFirst("x-api-key"),
                     exchange.getRequestHeaders().getFirst("x-goog-api-key"), body));
-            byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
+            if (chatDelayMs > 0 && exchange.getRequestURI().getPath().endsWith("/chat")) {
+                try {
+                    Thread.sleep(chatDelayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            String path = exchange.getRequestURI().getPath();
+            String reply = path.equals("/api/tags") || path.equals("/api/show")
+                    ? "{\"models\":[{\"name\":\"qwen2.5-coder:7b\",\"model\":\"qwen2.5-coder:7b\"}]}"
+                    : responseBody;
+            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, out.length);
             exchange.getResponseBody().write(out);
@@ -61,6 +73,20 @@ class ChatModelRegistryTest {
                 "sk-ant-test", url, "claude-opus-5-5",
                 "sk-openai-test", url + "/v1", "gpt-6.2-sol",
                 "AIza-gemini-test", url, "gemini-3.8-flash", "", "");
+    }
+
+    @Test
+    void 로컬_Ollama가_CPU라_답이_10초_넘게_걸려도_기다린다() {
+        // 2026-12-07 GPU 없는 노트북에서 첫 판정 호출이 ReadTimeoutException 으로 끊겼다.
+        // 클래스패스에 reactor-netty 가 들어오면서 RestClient 기본 읽기 대기(10초)가 걸렸던 것
+        responseBody = """
+                {"model":"qwen2.5-coder:7b","created_at":"2026-12-07T00:00:00Z",
+                 "message":{"role":"assistant","content":"OK"},"done":true}
+                """;
+        chatDelayMs = 12_000;
+        var model = ChatModelRegistry.build(settings(AiProvider.OLLAMA, baseUrl()));
+        String answer = ChatClient.builder(model).build().prompt().user("hi").call().content();
+        assertThat(answer).isEqualTo("OK");
     }
 
     @Test
