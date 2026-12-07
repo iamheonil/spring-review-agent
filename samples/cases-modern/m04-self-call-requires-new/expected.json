@@ -1,0 +1,10 @@
+{
+  "title": "같은 클래스의 REQUIRES_NEW 메서드 직접 호출 (주문 감사 기록)",
+  "findings": [
+    {
+      "ruleId": "TX-002",
+      "path": "src/main/java/com/example/shop/order/OrderServiceImpl.java",
+      "match": "        recordAudit(order.getId());"
+    }
+  ]
+}

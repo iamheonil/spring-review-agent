@@ -1,0 +1,25 @@
+diff --git a/src/main/java/com/example/shop/common/GlobalExceptionHandler.java b/src/main/java/com/example/shop/common/GlobalExceptionHandler.java
+new file mode 100644
+index 0000000..310114c
+--- /dev/null
++++ b/src/main/java/com/example/shop/common/GlobalExceptionHandler.java
+@@ -0,0 +1,19 @@
++package com.example.shop.common;
++
++import java.util.Map;
++
++import com.example.shop.order.OrderNotFoundException;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.ExceptionHandler;
++import org.springframework.web.bind.annotation.RestControllerAdvice;
++
++@RestControllerAdvice
++public class GlobalExceptionHandler {
++
++    @ExceptionHandler(OrderNotFoundException.class)
++    public ResponseEntity<Map<String, Object>> handleNotFound(OrderNotFoundException e) {
++        return ResponseEntity.status(HttpStatus.NOT_FOUND)
++                .body(Map.of("code", "ORDER_NOT_FOUND", "message", e.getMessage()));
++    }
++}

@@ -29,7 +29,6 @@ JPA 엔티티나 DB 테이블과 1:1 인 객체를 그대로 반환하면 내부
 - 단서: @Transactional
 
 `@Transactional` 은 서비스 클래스나 서비스 메서드에 둔다. 컨트롤러나 Mapper 에 두지 않는다.
-조회만 하는 메서드는 `@Transactional(readOnly = true)` 를 쓴다.
 
 ## DI-001 필드 주입 대신 생성자 주입을 쓴다
 - 적용: java

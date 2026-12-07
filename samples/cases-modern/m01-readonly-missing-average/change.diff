@@ -1,0 +1,30 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewService.java b/src/main/java/com/example/shop/review/ReviewService.java
+index f1a3af4..23fffca 100644
+--- a/src/main/java/com/example/shop/review/ReviewService.java
++++ b/src/main/java/com/example/shop/review/ReviewService.java
+@@ -9,4 +9,6 @@ public interface ReviewService {
+     Review findById(long id);
+ 
+     List<Review> findAll(int page, int size);
++
++    double averageRating(String productCode);
+ }
+diff --git a/src/main/java/com/example/shop/review/ReviewServiceImpl.java b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+index ffabe96..a4cfb40 100644
+--- a/src/main/java/com/example/shop/review/ReviewServiceImpl.java
++++ b/src/main/java/com/example/shop/review/ReviewServiceImpl.java
+@@ -45,4 +45,14 @@ public class ReviewServiceImpl implements ReviewService {
+     public List<Review> findAll(int page, int size) {
+         return reviewMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional
++    public double averageRating(String productCode) {
++        return reviewMapper.findAll(1000, 0).stream()
++                .filter(r -> r.getProductCode().equals(productCode))
++                .mapToInt(Review::getRating)
++                .average()
++                .orElse(0);
++    }
+ }

@@ -1,0 +1,23 @@
+diff --git a/src/main/java/com/example/shop/HttpClientConfig.java b/src/main/java/com/example/shop/HttpClientConfig.java
+new file mode 100644
+index 0000000..9c8d2b8
+--- /dev/null
++++ b/src/main/java/com/example/shop/HttpClientConfig.java
+@@ -0,0 +1,17 @@
++package com.example.shop;
++
++import java.time.Duration;
++
++import org.springframework.boot.web.client.RestTemplateBuilder;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.web.client.RestTemplate;
++
++@Configuration
++public class HttpClientConfig {
++
++    @Bean
++    public RestTemplate restTemplate(RestTemplateBuilder builder) {
++        return builder.connectTimeout(Duration.ofSeconds(3)).readTimeout(Duration.ofSeconds(5)).build();
++    }
++}

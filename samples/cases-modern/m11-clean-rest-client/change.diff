@@ -1,0 +1,63 @@
+diff --git a/src/main/java/com/example/shop/order/PaymentClient.java b/src/main/java/com/example/shop/order/PaymentClient.java
+new file mode 100644
+index 0000000..b62e6d9
+--- /dev/null
++++ b/src/main/java/com/example/shop/order/PaymentClient.java
+@@ -0,0 +1,29 @@
++package com.example.shop.order;
++
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.stereotype.Component;
++import org.springframework.web.client.RestClient;
++
++@Component
++public class PaymentClient {
++
++    private final RestClient restClient;
++
++    public PaymentClient(RestClient.Builder builder, @Value("${payment.base-url}") String baseUrl) {
++        this.restClient = builder.baseUrl(baseUrl).build();
++    }
++
++    public PaymentResult pay(long orderId, long amount) {
++        return restClient.post()
++                .uri("/payments")
++                .body(new PaymentCommand(orderId, amount))
++                .retrieve()
++                .body(PaymentResult.class);
++    }
++
++    public record PaymentCommand(long orderId, long amount) {
++    }
++
++    public record PaymentResult(String paymentId, String status) {
++    }
++}
+diff --git a/src/main/java/com/example/shop/product/ProductService.java b/src/main/java/com/example/shop/product/ProductService.java
+index cf54012..6df6487 100644
+--- a/src/main/java/com/example/shop/product/ProductService.java
++++ b/src/main/java/com/example/shop/product/ProductService.java
+@@ -9,4 +9,6 @@ public interface ProductService {
+     Product findById(long id);
+ 
+     List<Product> findAll(int page, int size);
++
++    List<Product> findLowStock(int threshold);
+ }
+diff --git a/src/main/java/com/example/shop/product/ProductServiceImpl.java b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+index 5d8cd18..244c209 100644
+--- a/src/main/java/com/example/shop/product/ProductServiceImpl.java
++++ b/src/main/java/com/example/shop/product/ProductServiceImpl.java
+@@ -46,4 +46,12 @@ public class ProductServiceImpl implements ProductService {
+     public List<Product> findAll(int page, int size) {
+         return productMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Product> findLowStock(int threshold) {
++        return productMapper.findAll(1000, 0).stream()
++                .filter(p -> p.getStock() < threshold)
++                .toList();
++    }
+ }

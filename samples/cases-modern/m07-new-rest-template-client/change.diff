@@ -1,0 +1,32 @@
+diff --git a/src/main/java/com/example/shop/order/PaymentClient.java b/src/main/java/com/example/shop/order/PaymentClient.java
+new file mode 100644
+index 0000000..1218ff9
+--- /dev/null
++++ b/src/main/java/com/example/shop/order/PaymentClient.java
+@@ -0,0 +1,26 @@
++package com.example.shop.order;
++
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.stereotype.Component;
++import org.springframework.web.client.RestTemplate;
++
++@Component
++public class PaymentClient {
++
++    private final RestTemplate restTemplate = new RestTemplate();
++    private final String baseUrl;
++
++    public PaymentClient(@Value("${payment.base-url}") String baseUrl) {
++        this.baseUrl = baseUrl;
++    }
++
++    public PaymentResult pay(long orderId, long amount) {
++        return restTemplate.postForObject(baseUrl + "/payments", new PaymentCommand(orderId, amount), PaymentResult.class);
++    }
++
++    public record PaymentCommand(long orderId, long amount) {
++    }
++
++    public record PaymentResult(String paymentId, String status) {
++    }
++}

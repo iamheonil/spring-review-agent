@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CaseSetsTest {
 
     @ParameterizedTest
-    @CsvSource({"cases, 10", "cases-holdout, 12", "cases-large, 3", "cases-extra, 20"})
+    @CsvSource({"cases, 10", "cases-holdout, 12", "cases-large, 3", "cases-extra, 20", "cases-modern, 14"})
     void 정답_줄이_추가된_줄에_있다(String set, int expectedCases) throws IOException {
         List<EvalCase> cases = EvalService.loadCases(Path.of("samples", set), JsonMapper.builder().build());
         assertThat(cases).hasSize(expectedCases);

@@ -1,0 +1,26 @@
+diff --git a/src/main/java/com/example/shop/order/OrderService.java b/src/main/java/com/example/shop/order/OrderService.java
+index 9a6f106..59c1860 100644
+--- a/src/main/java/com/example/shop/order/OrderService.java
++++ b/src/main/java/com/example/shop/order/OrderService.java
+@@ -9,4 +9,6 @@ public interface OrderService {
+     Order findById(long id);
+ 
+     List<Order> findAll(int page, int size);
++
++    List<Order> findByIds(List<Long> ids);
+ }
+diff --git a/src/main/java/com/example/shop/order/OrderServiceImpl.java b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+index 481fc61..6218cbb 100644
+--- a/src/main/java/com/example/shop/order/OrderServiceImpl.java
++++ b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+@@ -47,4 +47,10 @@ public class OrderServiceImpl implements OrderService {
+     public List<Order> findAll(int page, int size) {
+         return orderMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<Order> findByIds(List<Long> ids) {
++        return ids.stream().map(orderMapper::findById).toList();
++    }
+ }

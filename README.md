@@ -207,7 +207,12 @@ docker compose --profile server --profile agent up -d --build
 
 ## 규칙 세트
 
-`rulesets/<이름>/` 폴더 하나가 규칙 세트 하나입니다. `rulesets/spring-common` 은 일반적인 Spring 관례를 정리한 **샘플**입니다.
+`rulesets/<이름>/` 폴더 하나가 규칙 세트 하나입니다. `rulesets/spring-common` 은 일반적인 Spring 관례를 정리한 **샘플** 17개입니다.
+
+- 기본기 12개: 계층 책임(CTRL-001~003, SVC-001), 생성자 주입(DI-001), SQL·보안(SEC-001~002, SQL-001~002), 예외·로그(ERR-001~002, LOG-001)
+- 요즘 Spring(Boot 3~4) 5개 (2026-12-07 추가): 조회 메서드 읽기 전용 트랜잭션(TX-001), 같은 클래스 안 트랜잭션 메서드 호출(TX-002), 반복문 안 조회 N+1(PERF-001), RestTemplate 대신 RestClient(HTTP-001, Spring Framework 7.1 에서 RestTemplate deprecated), 에러 응답은 ProblemDetail(ERR-003)
+
+`System.out`·`SELECT *`·필드 주입처럼 정적 분석 도구(Sonar, PMD)로도 잡히는 규칙이 있는 반면, 컨트롤러에 로직이 들어갔는지, 트랜잭션이 프록시를 안 거치는지, 반복문 안에서 쿼리가 나가는지처럼 **코드의 뜻을 봐야 하는 규칙**은 도구로 잡기 어렵습니다. 이 에이전트가 쓸모 있는 쪽은 뒤쪽입니다.
 
 ```markdown
 ## SEC-001 SQL 을 문자열로 이어 붙이지 않는다

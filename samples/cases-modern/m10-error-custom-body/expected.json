@@ -1,0 +1,13 @@
+{
+  "title": "컨트롤러 @ExceptionHandler 가 직접 만든 에러 클래스로 응답 (리뷰)",
+  "findings": [
+    {
+      "ruleId": "ERR-003",
+      "path": "src/main/java/com/example/shop/review/ReviewController.java",
+      "match": [
+        "public ResponseEntity<ErrorBody> notFound(ReviewNotFoundException e) {",
+        "return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody(404, e.getMessage()));"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "title": "공통 예외 처리에서 Map 으로 에러 응답",
+  "findings": [
+    {
+      "ruleId": "ERR-003",
+      "path": "src/main/java/com/example/shop/common/GlobalExceptionHandler.java",
+      "match": [
+        "public ResponseEntity<Map<String, Object>> handleNotFound(OrderNotFoundException e) {",
+        ".body(Map.of(\"code\", \"ORDER_NOT_FOUND\", \"message\", e.getMessage()));"
+      ]
+    }
+  ]
+}

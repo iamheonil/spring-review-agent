@@ -1,0 +1,29 @@
+diff --git a/src/main/java/com/example/shop/coupon/CouponService.java b/src/main/java/com/example/shop/coupon/CouponService.java
+index 08a0bdb..a5caa21 100644
+--- a/src/main/java/com/example/shop/coupon/CouponService.java
++++ b/src/main/java/com/example/shop/coupon/CouponService.java
+@@ -9,4 +9,6 @@ public interface CouponService {
+     Coupon findById(long id);
+ 
+     List<Coupon> findAll(int page, int size);
++
++    List<Coupon> createWithWelcome(CouponRequest request);
+ }
+diff --git a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+index 4ec4a53..e604df3 100644
+--- a/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
++++ b/src/main/java/com/example/shop/coupon/CouponServiceImpl.java
+@@ -45,4 +45,13 @@ public class CouponServiceImpl implements CouponService {
+     public List<Coupon> findAll(int page, int size) {
+         return couponMapper.findAll(size, page * size);
+     }
++
++    /** 요청한 쿠폰과 환영 쿠폰을 같이 만든다. 바깥에 트랜잭션을 걸어 둘 다 만들어지거나 둘 다 취소된다. */
++    @Override
++    @Transactional
++    public List<Coupon> createWithWelcome(CouponRequest request) {
++        Coupon main = create(request);
++        Coupon welcome = create(new CouponRequest("WELCOME-" + request.code(), 10, 5_000));
++        return List.of(main, welcome);
++    }
+ }

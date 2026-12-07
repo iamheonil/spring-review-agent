@@ -250,7 +250,7 @@ class WebApiIntegrationTest {
     void 규칙_세트와_색인_수를_보여준다() throws Exception {
         mvc.perform(get("/api/rules").with(user("admin")))
                 .andExpect(jsonPath("$[0].name").value("spring-common"))
-                .andExpect(jsonPath("$[0].indexed").value(12))
+                .andExpect(jsonPath("$[0].indexed").value(17))
                 .andExpect(jsonPath("$[0].rules[*].id", hasItem("SQL-001")));
     }
 

@@ -1,0 +1,13 @@
+{
+  "title": "조회만 하는데 그냥 @Transactional (리뷰 평균 별점)",
+  "findings": [
+    {
+      "ruleId": "TX-001",
+      "path": "src/main/java/com/example/shop/review/ReviewServiceImpl.java",
+      "match": [
+        "    @Transactional",
+        "public double averageRating(String productCode) {"
+      ]
+    }
+  ]
+}

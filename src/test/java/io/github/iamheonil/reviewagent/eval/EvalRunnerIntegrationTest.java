@@ -100,7 +100,7 @@ class EvalRunnerIntegrationTest {
         assertThat(md).contains("| 03-empty-catch 예외를 잡고 아무것도 안 함 | 1 | 0 | 1 [ERR-001] | 0 |");
         assertThat(md).contains("- 케이스 묶음: cases").contains("점검한 파일 18개");
         assertThat(md).doesNotContain("오류:");
-        assertThat(md).contains("(색인 12건)");
+        assertThat(md).contains("(색인 17건)");
         assertThat(md).doesNotContain("| 0 | 0 | 0 | O (NO_TESTS)");   // 검색된 규칙 0개 → LLM 지적 0개 패턴이 없어야 함
     }
 }

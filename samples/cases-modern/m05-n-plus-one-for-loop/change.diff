@@ -1,0 +1,37 @@
+diff --git a/src/main/java/com/example/shop/cart/CartItemService.java b/src/main/java/com/example/shop/cart/CartItemService.java
+index 971bb49..c83d7df 100644
+--- a/src/main/java/com/example/shop/cart/CartItemService.java
++++ b/src/main/java/com/example/shop/cart/CartItemService.java
+@@ -9,4 +9,6 @@ public interface CartItemService {
+     CartItem findById(long id);
+ 
+     List<CartItem> findAll(int page, int size);
++
++    List<CartItem> findByIds(List<Long> ids);
+ }
+diff --git a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+index cb4a400..3eedc7e 100644
+--- a/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
++++ b/src/main/java/com/example/shop/cart/CartItemServiceImpl.java
+@@ -1,5 +1,6 @@
+ package com.example.shop.cart;
+ 
++import java.util.ArrayList;
+ import java.util.List;
+ 
+ import org.slf4j.Logger;
+@@ -45,4 +46,14 @@ public class CartItemServiceImpl implements CartItemService {
+     public List<CartItem> findAll(int page, int size) {
+         return cartItemMapper.findAll(size, page * size);
+     }
++
++    @Override
++    @Transactional(readOnly = true)
++    public List<CartItem> findByIds(List<Long> ids) {
++        List<CartItem> result = new ArrayList<>();
++        for (Long id : ids) {
++            result.add(cartItemMapper.findById(id));
++        }
++        return result;
++    }
+ }

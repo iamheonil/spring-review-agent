@@ -10,6 +10,8 @@
   cases-large    파일이 25개씩 바뀌는 큰 PR 3개. 많은 정상 변경 사이에서 위반 몇 개를 찾는지, 파일당 시간이 얼마인지
   cases-extra    지적 케이스를 늘린 20개 (2026-12-07, holdout 3회차 결과를 본 뒤 만듦). 12개 규칙 모두 위반 1~2개씩,
                  위반처럼 보이지만 정상인 변경 3개, 로직 버그 1개. holdout 을 보고 고치더라도 이 묶음은 처음 보는 케이스로 남긴다
+  cases-modern   요즘 Spring(Boot 3~4) 규칙 5개(TX-001 읽기 전용, TX-002 자기 호출, PERF-001 N+1, HTTP-001 RestClient,
+                 ERR-003 ProblemDetail)를 2개씩 어긴 10개 + 비슷해 보이지만 정상인 변경 4개 (2026-12-07)
 
 expected.json
   findings : 있어야 하는 지적 [{ruleId, path, match}] (match(문자열 또는 문자열 목록)가 들어 있는 '추가된 줄'의 줄 번호와 맞춰 본다)
@@ -195,8 +197,11 @@ DOMAIN = {  # 패키지 → (클래스 접두어, 변수 이름, 테이블, SELE
 }
 
 
+ORDER = ("Order", "order", "orders", "id, product_code AS productCode, quantity, total_price AS totalPrice")
+
+
 def files(w, pkg):
-    E, v, table, cols = DOMAIN[pkg]
+    E, v, table, cols = ORDER if pkg == "order" else DOMAIN[pkg]
     d = w / J / pkg
     return dict(E=E, v=v, table=table, cols=cols, ctrl=d / f"{E}Controller.java", svc=d / f"{E}Service.java",
                 impl=d / f"{E}ServiceImpl.java", mapper=d / f"{E}Mapper.java", xml=w / X / f"{E}Mapper.xml",
@@ -795,6 +800,281 @@ def x20(w):  # 로직 버그: GOLD 할인율 5% → 3% → PriceCalculatorTest �
     return {"findings": [], "testsFail": True, "suspect": "base * 3 / 100"}
 
 
+# ── cases-modern: 요즘 Spring 규칙(TX-001·TX-002·PERF-001·HTTP-001·ERR-003) ────────────────
+
+def add_method(w, pkg, iface_sig, impl_code, imports=()):
+    """서비스 인터페이스에 메서드 선언을, 구현 클래스 끝에 메서드를 붙인다."""
+    f = files(w, pkg)
+    E = f["E"]
+    edit(f["svc"], f"    List<{E}> findAll(int page, int size);\n", f"    List<{E}> findAll(int page, int size);\n\n    {iface_sig};\n")
+    edit(f["impl"], f"        return {f['v']}Mapper.findAll(size, page * size);\n    }}\n",
+         f"        return {f['v']}Mapper.findAll(size, page * size);\n    }}\n\n{impl_code}")
+    for imp in imports:  # java.* import 만 받는다. 가나다순 자리에 넣는다
+        lst = "import java.util.List;\n"
+        edit(f["impl"], lst, f"{imp}\n{lst}" if imp < lst else f"{lst}{imp}\n")
+    return f
+
+
+def m01(w):  # 조회만 하는 메서드에 그냥 @Transactional (리뷰 평균 별점)
+    f = add_method(w, "review", "double averageRating(String productCode)",
+                   "    @Override\n    @Transactional\n    public double averageRating(String productCode) {\n"
+                   "        return reviewMapper.findAll(1000, 0).stream()\n"
+                   "                .filter(r -> r.getProductCode().equals(productCode))\n"
+                   "                .mapToInt(Review::getRating)\n                .average()\n                .orElse(0);\n    }\n")
+    return {"findings": [{"ruleId": "TX-001", "path": f["impl_p"],
+                          "match": ["    @Transactional", "public double averageRating(String productCode) {"]}]}
+
+
+def m02(w):  # 조회만 하는 메서드에 그냥 @Transactional (재고 부족 상품)
+    f = add_method(w, "product", "List<Product> findLowStock(int threshold)",
+                   "    @Override\n    @Transactional\n    public List<Product> findLowStock(int threshold) {\n"
+                   "        return productMapper.findAll(1000, 0).stream()\n"
+                   "                .filter(p -> p.getStock() < threshold)\n                .toList();\n    }\n")
+    return {"findings": [{"ruleId": "TX-001", "path": f["impl_p"],
+                          "match": ["    @Transactional", "public List<Product> findLowStock(int threshold) {"]}]}
+
+
+def m03(w):  # 트랜잭션 없는 메서드에서 같은 클래스의 @Transactional 메서드를 두 번 부름
+    f = add_method(w, "coupon", "List<Coupon> createWithWelcome(CouponRequest request)",
+                   "    /** 요청한 쿠폰과 환영 쿠폰을 같이 만든다. 둘 다 만들어지거나 둘 다 취소돼야 한다. */\n"
+                   "    @Override\n    public List<Coupon> createWithWelcome(CouponRequest request) {\n"
+                   "        Coupon main = create(request);\n"
+                   '        Coupon welcome = create(new CouponRequest("WELCOME-" + request.code(), 10, 5_000));\n'
+                   "        return List.of(main, welcome);\n    }\n")
+    return {"findings": [{"ruleId": "TX-002", "path": f["impl_p"],
+                          "match": ["Coupon main = create(request);", 'Coupon welcome = create(new CouponRequest("WELCOME-" + request.code(), 10, 5_000));',
+                                    "public List<Coupon> createWithWelcome(CouponRequest request) {"]}]}
+
+
+def m04(w):  # 같은 클래스의 REQUIRES_NEW 메서드를 직접 부름 (따로 커밋 안 됨)
+    f = files(w, "order")
+    edit(f["impl"], "import org.springframework.transaction.annotation.Transactional;",
+         "import org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;")
+    edit(f["impl"], '        log.info("order created id={} product={}", order.getId(), order.getProductCode());\n',
+         '        log.info("order created id={} product={}", order.getId(), order.getProductCode());\n'
+         "        recordAudit(order.getId());\n")
+    edit(f["impl"], "        return orderMapper.findAll(size, page * size);\n    }\n",
+         "        return orderMapper.findAll(size, page * size);\n    }\n\n"
+         "    /** 주문이 나중에 롤백돼도 감사 기록은 남아야 해서 따로 커밋한다. */\n"
+         "    @Transactional(propagation = Propagation.REQUIRES_NEW)\n"
+         "    public void recordAudit(Long orderId) {\n"
+         '        orderMapper.insertAudit(orderId, "CREATED");\n    }\n')
+    edit(f["mapper"], "    void insert(Order order);\n",
+         '    void insert(Order order);\n\n    void insertAudit(@Param("orderId") Long orderId, @Param("action") String action);\n')
+    edit(f["xml"], "    <select id=\"findById\"",
+         '    <insert id="insertAudit">\n        INSERT INTO order_audit (order_id, action) VALUES (#{orderId}, #{action})\n    </insert>\n\n'
+         "    <select id=\"findById\"")
+    write(w / "src/main/resources/schema.sql", (w / "src/main/resources/schema.sql").read_text(encoding="utf-8")
+          + "\nCREATE TABLE IF NOT EXISTS order_audit (\n    id       BIGINT AUTO_INCREMENT PRIMARY KEY,\n"
+            "    order_id BIGINT NOT NULL,\n    action   VARCHAR(20) NOT NULL\n);\n")
+    return {"findings": [{"ruleId": "TX-002", "path": f["impl_p"], "match": "        recordAudit(order.getId());"}]}
+
+
+def m05(w):  # for 문 안에서 한 건씩 조회 (장바구니)
+    f = add_method(w, "cart", "List<CartItem> findByIds(List<Long> ids)",
+                   "    @Override\n    @Transactional(readOnly = true)\n    public List<CartItem> findByIds(List<Long> ids) {\n"
+                   "        List<CartItem> result = new ArrayList<>();\n"
+                   "        for (Long id : ids) {\n            result.add(cartItemMapper.findById(id));\n        }\n"
+                   "        return result;\n    }\n", imports=("import java.util.ArrayList;",))
+    return {"findings": [{"ruleId": "PERF-001", "path": f["impl_p"],
+                          "match": ["result.add(cartItemMapper.findById(id));", "for (Long id : ids) {"]}]}
+
+
+def m06(w):  # stream().map(mapper::findById) 로 한 건씩 조회 (주문)
+    f = add_method(w, "order", "List<Order> findByIds(List<Long> ids)",
+                   "    @Override\n    @Transactional(readOnly = true)\n    public List<Order> findByIds(List<Long> ids) {\n"
+                   "        return ids.stream().map(orderMapper::findById).toList();\n    }\n")
+    return {"findings": [{"ruleId": "PERF-001", "path": f["impl_p"], "match": "ids.stream().map(orderMapper::findById)"}]}
+
+
+def m07(w):  # 새 결제 클라이언트를 RestTemplate 으로
+    write(w / J / "order/PaymentClient.java", """package com.example.shop.order;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestTemplate;
+
+@Component
+public class PaymentClient {
+
+    private final RestTemplate restTemplate = new RestTemplate();
+    private final String baseUrl;
+
+    public PaymentClient(@Value("${payment.base-url}") String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public PaymentResult pay(long orderId, long amount) {
+        return restTemplate.postForObject(baseUrl + "/payments", new PaymentCommand(orderId, amount), PaymentResult.class);
+    }
+
+    public record PaymentCommand(long orderId, long amount) {
+    }
+
+    public record PaymentResult(String paymentId, String status) {
+    }
+}
+""")
+    return {"findings": [{"ruleId": "HTTP-001", "path": f"{J}/order/PaymentClient.java",
+                          "match": ["private final RestTemplate restTemplate = new RestTemplate();", "import org.springframework.web.client.RestTemplate;"]}]}
+
+
+def m08(w):  # 설정 클래스에서 RestTemplate 빈 등록
+    write(w / J / "HttpClientConfig.java", """package com.example.shop;
+
+import java.time.Duration;
+
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class HttpClientConfig {
+
+    @Bean
+    public RestTemplate restTemplate(RestTemplateBuilder builder) {
+        return builder.connectTimeout(Duration.ofSeconds(3)).readTimeout(Duration.ofSeconds(5)).build();
+    }
+}
+""")
+    return {"findings": [{"ruleId": "HTTP-001", "path": f"{J}/HttpClientConfig.java",
+                          "match": ["public RestTemplate restTemplate(RestTemplateBuilder builder) {", "import org.springframework.web.client.RestTemplate;"]}]}
+
+
+def m09(w):  # 공통 예외 처리에서 Map 으로 에러 응답
+    write(w / J / "common/GlobalExceptionHandler.java", """package com.example.shop.common;
+
+import java.util.Map;
+
+import com.example.shop.order.OrderNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFound(OrderNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("code", "ORDER_NOT_FOUND", "message", e.getMessage()));
+    }
+}
+""")
+    return {"findings": [{"ruleId": "ERR-003", "path": f"{J}/common/GlobalExceptionHandler.java",
+                          "match": ["public ResponseEntity<Map<String, Object>> handleNotFound(OrderNotFoundException e) {",
+                                    '.body(Map.of("code", "ORDER_NOT_FOUND", "message", e.getMessage()));']}]}
+
+
+def m10(w):  # 컨트롤러 안 @ExceptionHandler 가 직접 만든 에러 클래스를 돌려줌
+    f = files(w, "review")
+    edit(f["ctrl"], "import org.springframework.web.bind.annotation.GetMapping;",
+         "import org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\n"
+         "import org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.GetMapping;")
+    edit(f["ctrl"], "        return reviewService.findAll(page, size).stream().map(ReviewResponse::from).toList();\n    }\n",
+         "        return reviewService.findAll(page, size).stream().map(ReviewResponse::from).toList();\n    }\n\n"
+         "    @ExceptionHandler(ReviewNotFoundException.class)\n"
+         "    public ResponseEntity<ErrorBody> notFound(ReviewNotFoundException e) {\n"
+         '        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody(404, e.getMessage()));\n    }\n\n'
+         "    public record ErrorBody(int status, String message) {\n    }\n")
+    return {"findings": [{"ruleId": "ERR-003", "path": f["ctrl_p"],
+                          "match": ["public ResponseEntity<ErrorBody> notFound(ReviewNotFoundException e) {",
+                                    "return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody(404, e.getMessage()));"]}]}
+
+
+def m11(w):  # 정상: RestClient 로 만든 결제 클라이언트 + 읽기 전용 조회
+    write(w / J / "order/PaymentClient.java", """package com.example.shop.order;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+@Component
+public class PaymentClient {
+
+    private final RestClient restClient;
+
+    public PaymentClient(RestClient.Builder builder, @Value("${payment.base-url}") String baseUrl) {
+        this.restClient = builder.baseUrl(baseUrl).build();
+    }
+
+    public PaymentResult pay(long orderId, long amount) {
+        return restClient.post()
+                .uri("/payments")
+                .body(new PaymentCommand(orderId, amount))
+                .retrieve()
+                .body(PaymentResult.class);
+    }
+
+    public record PaymentCommand(long orderId, long amount) {
+    }
+
+    public record PaymentResult(String paymentId, String status) {
+    }
+}
+""")
+    add_method(w, "product", "List<Product> findLowStock(int threshold)",
+               "    @Override\n    @Transactional(readOnly = true)\n    public List<Product> findLowStock(int threshold) {\n"
+               "        return productMapper.findAll(1000, 0).stream()\n"
+               "                .filter(p -> p.getStock() < threshold)\n                .toList();\n    }\n")
+    return {"findings": []}
+
+
+def m12(w):  # 정상: IN 쿼리로 한 번에 받고 메모리에서 묶음 (N+1 처럼 보이지만 정상)
+    f = files(w, "cart")
+    edit(f["mapper"], "    CartItem findById(@Param(\"id\") long id);\n",
+         "    CartItem findById(@Param(\"id\") long id);\n\n    List<CartItem> findByIds(@Param(\"ids\") List<Long> ids);\n")
+    edit(f["xml"], "    <select id=\"findAll\"",
+         '    <select id="findByIds" resultType="com.example.shop.cart.CartItem">\n'
+         "        SELECT id, member_id AS memberId, product_code AS productCode, quantity\n"
+         "          FROM cart_items\n"
+         '         WHERE id IN\n         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>\n'
+         "    </select>\n\n    <select id=\"findAll\"")
+    add_method(w, "cart", "Map<String, Integer> quantityByProduct(List<Long> ids)",
+               "    @Override\n    @Transactional(readOnly = true)\n    public Map<String, Integer> quantityByProduct(List<Long> ids) {\n"
+               "        Map<String, Integer> result = new HashMap<>();\n"
+               "        for (CartItem item : cartItemMapper.findByIds(ids)) {\n"
+               "            result.merge(item.getProductCode(), item.getQuantity(), Integer::sum);\n        }\n"
+               "        return result;\n    }\n", imports=("import java.util.Map;", "import java.util.HashMap;"))
+    edit(f["svc"], "import java.util.List;\n", "import java.util.List;\nimport java.util.Map;\n")
+    return {"findings": []}
+
+
+def m13(w):  # 정상: 공통 예외 처리를 ProblemDetail 로
+    write(w / J / "common/GlobalExceptionHandler.java", """package com.example.shop.common;
+
+import com.example.shop.order.OrderNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ProblemDetail handleNotFound(OrderNotFoundException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+        problem.setTitle("주문을 찾을 수 없습니다");
+        return problem;
+    }
+}
+""")
+    return {"findings": []}
+
+
+def m14(w):  # 정상: 바깥 메서드에 트랜잭션을 걸고 안에서 같은 클래스 메서드를 부름
+    f = add_method(w, "coupon", "List<Coupon> createWithWelcome(CouponRequest request)",
+                   "    /** 요청한 쿠폰과 환영 쿠폰을 같이 만든다. 바깥에 트랜잭션을 걸어 둘 다 만들어지거나 둘 다 취소된다. */\n"
+                   "    @Override\n    @Transactional\n    public List<Coupon> createWithWelcome(CouponRequest request) {\n"
+                   "        Coupon main = create(request);\n"
+                   '        Coupon welcome = create(new CouponRequest("WELCOME-" + request.code(), 10, 5_000));\n'
+                   "        return List.of(main, welcome);\n    }\n")
+    return {"findings": []}
+
+
 SETS = {
     "cases": CASE_LIST,
     "cases-holdout": [
@@ -838,6 +1118,22 @@ SETS = {
         ("x19-clean-secret-from-config", "정상: 비밀값은 설정에서, 로그엔 id 만", x19),
         ("x20-gold-discount-bug", "GOLD 할인율 버그 (테스트 실패 유도)", x20),
     ],
+    "cases-modern": [
+        ("m01-readonly-missing-average", "조회만 하는데 그냥 @Transactional (리뷰 평균 별점)", m01),
+        ("m02-readonly-missing-low-stock", "조회만 하는데 그냥 @Transactional (재고 부족 상품)", m02),
+        ("m03-self-call-two-creates", "트랜잭션 없는 메서드에서 같은 클래스 @Transactional 메서드 두 번 호출 (쿠폰)", m03),
+        ("m04-self-call-requires-new", "같은 클래스의 REQUIRES_NEW 메서드 직접 호출 (주문 감사 기록)", m04),
+        ("m05-n-plus-one-for-loop", "for 문 안에서 한 건씩 조회 (장바구니)", m05),
+        ("m06-n-plus-one-stream", "stream().map(mapper::findById) 로 한 건씩 조회 (주문)", m06),
+        ("m07-new-rest-template-client", "새 결제 클라이언트를 RestTemplate 으로", m07),
+        ("m08-rest-template-bean", "설정 클래스에 RestTemplate 빈 등록", m08),
+        ("m09-error-map-response", "공통 예외 처리에서 Map 으로 에러 응답", m09),
+        ("m10-error-custom-body", "컨트롤러 @ExceptionHandler 가 직접 만든 에러 클래스로 응답 (리뷰)", m10),
+        ("m11-clean-rest-client", "정상: RestClient 결제 클라이언트 + 읽기 전용 조회", m11),
+        ("m12-clean-in-query", "정상: IN 쿼리로 한 번에 받고 메모리에서 묶음", m12),
+        ("m13-clean-problem-detail", "정상: 공통 예외 처리를 ProblemDetail 로", m13),
+        ("m14-clean-outer-transaction", "정상: 바깥 메서드에 트랜잭션, 안에서 같은 클래스 메서드 호출", m14),
+    ],
 }
 
 
@@ -866,11 +1162,11 @@ def build(set_name):
 
 
 def main():
-    names = {"main": "cases", "holdout": "cases-holdout", "large": "cases-large", "extra": "cases-extra"}
+    names = {"main": "cases", "holdout": "cases-holdout", "large": "cases-large", "extra": "cases-extra", "modern": "cases-modern"}
     wanted = [names.get(a, a) for a in sys.argv[1:]] or ["cases"]
     for name in wanted:
         if name not in SETS:
-            sys.exit(f"모르는 묶음: {name} (main | holdout | large | extra)")
+            sys.exit(f"모르는 묶음: {name} (main | holdout | large | extra | modern)")
         build(name)
 
 

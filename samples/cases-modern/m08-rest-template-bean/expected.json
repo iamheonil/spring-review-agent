@@ -1,0 +1,13 @@
+{
+  "title": "설정 클래스에 RestTemplate 빈 등록",
+  "findings": [
+    {
+      "ruleId": "HTTP-001",
+      "path": "src/main/java/com/example/shop/HttpClientConfig.java",
+      "match": [
+        "public RestTemplate restTemplate(RestTemplateBuilder builder) {",
+        "import org.springframework.web.client.RestTemplate;"
+      ]
+    }
+  ]
+}

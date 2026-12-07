@@ -1,0 +1,14 @@
+{
+  "title": "트랜잭션 없는 메서드에서 같은 클래스 @Transactional 메서드 두 번 호출 (쿠폰)",
+  "findings": [
+    {
+      "ruleId": "TX-002",
+      "path": "src/main/java/com/example/shop/coupon/CouponServiceImpl.java",
+      "match": [
+        "Coupon main = create(request);",
+        "Coupon welcome = create(new CouponRequest(\"WELCOME-\" + request.code(), 10, 5_000));",
+        "public List<Coupon> createWithWelcome(CouponRequest request) {"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "title": "조회만 하는데 그냥 @Transactional (재고 부족 상품)",
+  "findings": [
+    {
+      "ruleId": "TX-001",
+      "path": "src/main/java/com/example/shop/product/ProductServiceImpl.java",
+      "match": [
+        "    @Transactional",
+        "public List<Product> findLowStock(int threshold) {"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+diff --git a/src/main/java/com/example/shop/review/ReviewController.java b/src/main/java/com/example/shop/review/ReviewController.java
+index ed13310..38a8d62 100644
+--- a/src/main/java/com/example/shop/review/ReviewController.java
++++ b/src/main/java/com/example/shop/review/ReviewController.java
+@@ -3,6 +3,9 @@ package com.example.shop.review;
+ import java.util.List;
+ 
+ import jakarta.validation.Valid;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+@@ -36,4 +39,12 @@ public class ReviewController {
+                                   @RequestParam(defaultValue = "20") int size) {
+         return reviewService.findAll(page, size).stream().map(ReviewResponse::from).toList();
+     }
++
++    @ExceptionHandler(ReviewNotFoundException.class)
++    public ResponseEntity<ErrorBody> notFound(ReviewNotFoundException e) {
++        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody(404, e.getMessage()));
++    }
++
++    public record ErrorBody(int status, String message) {
++    }
+ }

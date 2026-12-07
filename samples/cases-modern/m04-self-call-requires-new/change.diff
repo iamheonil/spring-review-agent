@@ -1,0 +1,73 @@
+diff --git a/src/main/java/com/example/shop/order/OrderMapper.java b/src/main/java/com/example/shop/order/OrderMapper.java
+index 3294a44..a813995 100644
+--- a/src/main/java/com/example/shop/order/OrderMapper.java
++++ b/src/main/java/com/example/shop/order/OrderMapper.java
+@@ -10,6 +10,8 @@ public interface OrderMapper {
+ 
+     void insert(Order order);
+ 
++    void insertAudit(@Param("orderId") Long orderId, @Param("action") String action);
++
+     Order findById(@Param("id") long id);
+ 
+     List<Order> findAll(@Param("limit") int limit, @Param("offset") int offset);
+diff --git a/src/main/java/com/example/shop/order/OrderServiceImpl.java b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+index 481fc61..5f29aad 100644
+--- a/src/main/java/com/example/shop/order/OrderServiceImpl.java
++++ b/src/main/java/com/example/shop/order/OrderServiceImpl.java
+@@ -5,6 +5,7 @@ import java.util.List;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Propagation;
+ import org.springframework.transaction.annotation.Transactional;
+ 
+ @Service
+@@ -29,6 +30,7 @@ public class OrderServiceImpl implements OrderService {
+         order.setTotalPrice(priceCalculator.total(request.quantity(), request.unitPrice(), request.memberGrade()));
+         orderMapper.insert(order);
+         log.info("order created id={} product={}", order.getId(), order.getProductCode());
++        recordAudit(order.getId());
+         return order;
+     }
+ 
+@@ -47,4 +49,10 @@ public class OrderServiceImpl implements OrderService {
+     public List<Order> findAll(int page, int size) {
+         return orderMapper.findAll(size, page * size);
+     }
++
++    /** 주문이 나중에 롤백돼도 감사 기록은 남아야 해서 따로 커밋한다. */
++    @Transactional(propagation = Propagation.REQUIRES_NEW)
++    public void recordAudit(Long orderId) {
++        orderMapper.insertAudit(orderId, "CREATED");
++    }
+ }
+diff --git a/src/main/resources/mapper/OrderMapper.xml b/src/main/resources/mapper/OrderMapper.xml
+index 2eb5583..d97124b 100644
+--- a/src/main/resources/mapper/OrderMapper.xml
++++ b/src/main/resources/mapper/OrderMapper.xml
+@@ -7,6 +7,10 @@
+         VALUES (#{productCode}, #{quantity}, #{totalPrice})
+     </insert>
+ 
++    <insert id="insertAudit">
++        INSERT INTO order_audit (order_id, action) VALUES (#{orderId}, #{action})
++    </insert>
++
+     <select id="findById" resultType="com.example.shop.order.Order">
+         SELECT id, product_code AS productCode, quantity, total_price AS totalPrice
+           FROM orders
+diff --git a/src/main/resources/schema.sql b/src/main/resources/schema.sql
+index 2b5a605..dfcd8a4 100644
+--- a/src/main/resources/schema.sql
++++ b/src/main/resources/schema.sql
+@@ -41,3 +41,9 @@ CREATE TABLE IF NOT EXISTS reviews (
+     rating       INT NOT NULL,
+     content      VARCHAR(1000) NOT NULL
+ );
++
++CREATE TABLE IF NOT EXISTS order_audit (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    order_id BIGINT NOT NULL,
++    action   VARCHAR(20) NOT NULL
++);

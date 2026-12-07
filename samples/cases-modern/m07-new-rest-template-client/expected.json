@@ -1,0 +1,13 @@
+{
+  "title": "새 결제 클라이언트를 RestTemplate 으로",
+  "findings": [
+    {
+      "ruleId": "HTTP-001",
+      "path": "src/main/java/com/example/shop/order/PaymentClient.java",
+      "match": [
+        "private final RestTemplate restTemplate = new RestTemplate();",
+        "import org.springframework.web.client.RestTemplate;"
+      ]
+    }
+  ]
+}
