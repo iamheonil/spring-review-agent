@@ -1,7 +1,7 @@
 # 내 PC에서 Docker로 돌려 보기
 
 Docker 를 처음 써도 따라 할 수 있게 적었습니다. **Windows 기준**이고, Mac 은 다른 점만 따로 적었습니다.
-JDK 나 PostgreSQL 은 PC 에 설치하지 않아도 됩니다. 전부 Docker 컨테이너 안에서 돕니다.
+JDK 나 PostgreSQL 은 PC 에 설치하지 않아도 됩니다. 전부 Docker 컨테이너 안에서 돌아갑니다.
 
 끝까지 하면 `eval-results/eval-날짜-시각.md` 파일이 생기고, 샘플 PR 10개를 실제 모델로 점검한 결과표가 들어 있습니다.
 
@@ -173,7 +173,7 @@ docker compose down -v       # 볼륨까지 전부 지우기 (모델 다시 받�
 LIGHT_MODEL=qwen2.5-coder:3b HEAVY_MODEL=qwen2.5-coder:7b docker compose run --rm eval
 ```
 
-- Docker 컨테이너 안에서는 Mac GPU 를 못 써서 CPU 로 돕니다. 빠르게 돌리고 싶으면 Mac 에 [Ollama 앱](https://ollama.com/download)을 직접 설치하고
+- Docker 컨테이너 안에서는 Mac GPU 를 못 써서 CPU 로 돌아갑니다. 빠르게 돌리고 싶으면 Mac 에 [Ollama 앱](https://ollama.com/download)을 직접 설치하고
   `OLLAMA_URL=http://host.docker.internal:11434 docker compose run --rm eval` 처럼 컨테이너가 Mac 의 Ollama 를 쓰게 할 수 있습니다.
   (이 경우 모델은 Mac 터미널에서 `ollama pull ...` 로 받습니다)
 
@@ -217,7 +217,7 @@ http://localhost:8080 → `admin` / 위 비밀번호로 로그인.
 - **설정** 탭에서 판정 모델을 고릅니다. GPU 가 없어 느리면 **Claude API**, **OpenAI API**, **Google AI Studio**(Gemini) 중 하나를 고르고 키를 넣은 뒤 **연결 테스트** → **저장**.
   키는 암호화해서 DB 에 저장되고, 화면에는 앞뒤 4자리만 보입니다. 규칙 검색은 계속 로컬 Ollama(bge-m3)를 쓰니 Ollama 컨테이너는 켜 둡니다.
 - 키가 여러 개면(개인 키 + 회사 키, 다른 회사 키) 설정 탭 아래 **예비 키**에 넣어 둡니다. 쓰던 키가 한도(429)에 걸리면 다음 키로 바로 넘어가고, 대시보드에서 키별 오늘 호출·한도 걸림·토큰을 봅니다.
-  마지막 예비로 **로컬 Ollama** 를 넣어 두면 클라우드 키가 다 막혀도 리뷰는 계속 돕니다 (느릴 뿐).
+  마지막 예비로 **로컬 Ollama** 를 넣어 두면 클라우드 키가 다 막혀도 리뷰는 계속 돌아갑니다 (느릴 뿐).
 - **정확도 측정** 탭의 **측정 시작**은 `docker compose run --rm eval` 과 같은 측정을 지금 설정된 모델로 돌립니다. 모델을 바꿔 가며 돌리면 그래프로 비교됩니다.
   (테스트 실패 감지까지 재려면 서버를 `$env:TESTS_MODE="process"` 로 띄웁니다)
 - **리뷰** 탭에서 `owner/name` 과 PR 번호를 넣으면 웹훅 없이 바로 리뷰하고 PR 에 코멘트를 답니다.

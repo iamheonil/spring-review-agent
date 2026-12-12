@@ -188,7 +188,7 @@ docker compose --profile server --profile agent up -d --build
 
 1. Slack 앱의 슬래시 명령 `/review` 를 만들고 Request URL 을 `https://<서버>/slack/commands` 로 둡니다.
 2. 앱의 Signing Secret 을 `SLACK_SIGNING_SECRET` 에 넣습니다. 요청마다 `X-Slack-Signature` 서명과 타임스탬프(5분 안)를 확인해서, 다른 곳에서 보낸 요청이나 다시 보낸 요청은 401 로 막습니다.
-3. 받으면 PR 의 지금 커밋을 GitHub 에서 받아 웹훅과 같은 큐에 넣고, 요청한 사람에게만 "접수했어요"를 답합니다 (Slack 은 3초 안에 답을 받아야 해서 리뷰는 큐에서 따로 돕니다).
+3. 받으면 PR 의 지금 커밋을 GitHub 에서 받아 웹훅과 같은 큐에 넣고, 요청한 사람에게만 "접수했어요"를 답합니다 (Slack 은 3초 안에 답을 받아야 해서 리뷰는 큐에서 따로 돌아갑니다).
 4. 끝나면 PR 코멘트가 달리고 `SLACK_WEBHOOK_URL` 채널에 요약이 갑니다.
 
 실제 Slack 워크스페이스에 앱을 만들어 돌려 본 기록은 아직 없고, Slack 문서의 서명 예시 값과 통합 테스트로 확인했습니다.
@@ -339,7 +339,7 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
   400 은 넘어가지 않는지, 모든 키가 막히면 키별 원인을 모아 알려 주는지, 돌아가며 쓰기, 다른 회사 키로 넘어갈 때 그 회사 모델로 보내는지 확인합니다.
 - Claude / OpenAI / Gemini 연결: 가짜 HTTP 서버를 띄워 설정한 키·주소·모델로 Messages API / Responses API / generateContent 요청이 나가는지,
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
-  LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
+  LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돌아갑니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
 - Slack 명령: Slack 문서 예시 값으로 서명 확인, 5분 넘은 요청·원문 바뀐 요청 거절, PR 표기 여러 모양 읽기, 허용 안 된 저장소는 큐에 안 넣기 (`SlackSignatureVerifierTest`, `PrReferenceTest`, `WebApiIntegrationTest`).
 - 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지 (`LlmStandardsJudgeTest`).
