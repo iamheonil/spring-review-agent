@@ -54,6 +54,10 @@ flowchart LR
   T --> C["PR 코멘트 + Slack 알림"]
 ```
 
+전체 그림으로 보면 이렇습니다.
+
+![전체 흐름](docs/architecture.png)
+
 1. **받기**: PR 이 올라오면 GitHub 이 알려 줍니다. 진짜 GitHub 에서 온 건지 확인하고 대기 줄에 세워 둡니다.
 2. **바뀐 코드 나누기**: 바뀐 파일과 줄을 나누고, 파일 위치를 보고 컨트롤러인지 서비스인지 SQL 인지 구분합니다.
 3. **영향 범위 보기**: 바뀐 메서드를 누가 부르는지 거슬러 올라가 `POST /orders → OrderController → OrderService → …` 같은 길을 찾습니다.
