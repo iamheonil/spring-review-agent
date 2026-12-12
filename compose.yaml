@@ -32,6 +32,7 @@ services:
   agent:
     build: .
     profiles: ["server"]
+    stop_grace_period: 2m   # 하던 리뷰를 끝내고 내려가게 (application.yml 의 await-termination-period 100s)
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +149,7 @@ services:
     build: ./agent
     profiles: ["agent"]
     command: ["python", "-m", "review_agent.worker"]
+    stop_grace_period: 2m   # SIGTERM 을 받으면 하던 리뷰까지만 끝내고 멈춘다
     depends_on:
       postgres:
         condition: service_healthy

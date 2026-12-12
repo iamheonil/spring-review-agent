@@ -27,12 +27,25 @@ public class ReviewJobWorker {
         this.properties = properties;
     }
 
+    /** 종료 중이면 새 작업을 꺼내지 않는다. 꺼낸 채 죽으면 그 작업이 10분 동안 RUNNING 으로 남는다 */
+    private volatile boolean stopping;
+
     @Scheduled(fixedDelayString = "${review.poll-interval:5s}")
     public void poll() {
         Optional<ReviewJob> next;
-        while ((next = jobs.claimNext()).isPresent()) {
+        while (!stopping && (next = jobs.claimNext()).isPresent()) {
             process(next.get());
         }
+    }
+
+    /**
+     * 서버가 내려가기 시작할 때(docker stop) 제일 먼저 불린다. 스케줄러·빈 정리보다 앞서야 그 사이에 새 작업을 안 꺼낸다.
+     * 하던 작업은 스케줄러가 끝날 때까지 기다려 준다 (application.yml 의 spring.task.scheduling.shutdown).
+     */
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    void stop() {
+        stopping = true;
+        log.info("서버 종료: 하던 리뷰까지만 끝내고 새 작업은 꺼내지 않습니다");
     }
 
     void process(ReviewJob job) {

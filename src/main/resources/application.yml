@@ -1,6 +1,12 @@
 spring:
   application:
     name: spring-review-agent
+  # docker stop 때 하던 리뷰를 끝낼 시간을 준다 (compose 의 stop_grace_period 보다 짧게)
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 100s
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/review}
     username: ${DB_USER:review}
