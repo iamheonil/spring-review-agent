@@ -31,6 +31,13 @@ public class LlmStandardsJudge implements StandardsJudge {
             """;
 
     private static final int MAX_LINES = 400;
+    /** JSON 을 못 읽으면 형식을 다시 알려 주고 한 번 더 묻는다 (3회차 h05 처럼 답이 있는데 형식만 틀린 경우) */
+    static final int MAX_ATTEMPTS = 2;
+    static final String RETRY_HINT = """
+
+            [주의] 앞선 답은 JSON 으로 읽을 수 없었다. 설명이나 코드 블록 없이 위 형식의 JSON 객체 하나만 답한다.
+            위반이 없으면 {"findings": []} 로 답한다.
+            """;
 
     private final ChatModelRegistry models;
 
@@ -44,19 +51,27 @@ public class LlmStandardsJudge implements StandardsJudge {
             return List.of();
         }
         BeanOutputConverter<Output> converter = new BeanOutputConverter<>(Output.class);
-        ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt()
-                .user(userPrompt(file, candidateRules) + "\n" + converter.getFormat());
-        if (model != null) {
-            request = request.options(ChatOptions.builder().model(model));
-        }
-        String raw = request.call().content();
-        log.debug("판정 원본 응답 {} (규칙 {}개, 모델 {}): {}", file.path(), candidateRules.size(), model, raw);
-        Output output;
-        try {
-            output = raw == null || raw.isBlank() ? null : converter.convert(raw);
-        } catch (RuntimeException e) {
-            // 작은 모델은 JSON 형식을 자주 어긴다. 원본을 남겨야 원인을 볼 수 있다
-            throw new IllegalStateException("모델 응답을 JSON 으로 읽지 못함: " + abbreviate(raw), e);
+        String prompt = userPrompt(file, candidateRules) + "\n" + converter.getFormat();
+        Output output = null;
+        String raw = null;
+        for (int attempt = 1; ; attempt++) {
+            ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt()
+                    .user(attempt == 1 ? prompt : prompt + RETRY_HINT);
+            if (model != null) {
+                request = request.options(ChatOptions.builder().model(model));
+            }
+            raw = request.call().content();
+            log.debug("판정 원본 응답 {} (규칙 {}개, 모델 {}, {}번째): {}", file.path(), candidateRules.size(), model, attempt, raw);
+            try {
+                output = parse(converter, raw);
+                break;
+            } catch (RuntimeException e) {
+                if (attempt >= MAX_ATTEMPTS) {
+                    // 작은 모델은 JSON 형식을 자주 어긴다. 원본을 남겨야 원인을 볼 수 있다
+                    throw new IllegalStateException("모델 응답을 JSON 으로 읽지 못함: " + abbreviate(raw), e);
+                }
+                log.info("판정 응답을 JSON 으로 읽지 못해 형식을 다시 알려 주고 한 번 더 묻습니다 ({}): {}", file.path(), abbreviate(raw));
+            }
         }
         if (output == null || output.findings() == null) {
             return List.of();
@@ -64,6 +79,28 @@ public class LlmStandardsJudge implements StandardsJudge {
         return output.findings().stream()
                 .map(f -> new Finding(f.ruleId(), file.path(), correctLine(file, f.line(), f.evidence()), f.message(), f.suggestion()))
                 .toList();
+    }
+
+    /** 그대로 읽어 보고, 안 되면 앞뒤 설명을 떼고 첫 '{' 부터 마지막 '}' 까지만 읽는다. 빈 답은 지적 없음. */
+    static Output parse(BeanOutputConverter<Output> converter, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return converter.convert(raw);
+        } catch (RuntimeException first) {
+            String json = extractJson(raw);
+            if (json == null || json.equals(raw.trim())) {
+                throw first;
+            }
+            return converter.convert(json);
+        }
+    }
+
+    static String extractJson(String raw) {
+        int start = raw.indexOf('{');
+        int end = raw.lastIndexOf('}');
+        return start >= 0 && end > start ? raw.substring(start, end + 1) : null;
     }
 
     /**
