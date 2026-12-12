@@ -15,6 +15,7 @@ flowchart LR
   Q --> FLOW["Diff → 영향도 → 규칙 검색 (pgvector) → AI 판정 → 근거 확인 → 관련 테스트"]
   FLOW -->|테스트 실패, 원인 못 찾음| WIDE["Diff 를 넓혀 다시 분석<br/>최대 3번"]
   WIDE --> FLOW
+  SLACK["Slack /review 명령"] --> Q
   FLOW --> OUT[PR 코멘트 + Slack 알림]
 ```
 
@@ -35,7 +36,7 @@ flowchart LR
 | 5 | LangGraph 모드: n8n → FastAPI → PostgreSQL 큐 → LangGraph 워커 → Spring 도구 API, 원인 못 찾으면 Diff 를 넓혀 다시 분석하는 루프 | 완료 (실제 모델로 끝까지 돌린 기록은 아직) |
 | 6 | 요즘 Spring 규칙 5개(읽기 전용 트랜잭션, 자기 호출, N+1, RestClient, ProblemDetail), 분당 한도 대기·재시도, 판정 형식 오류 재질문, 측정 리포트에 놓친 이유, CI | 완료 (2026-12) |
 | - | 실제 저장소 PR 에 코멘트 남긴 기록 | 아직 |
-| - | Slack 에서 리뷰 요청·확인 버튼 | 아직 (지금 Slack 은 결과 알림만) |
+| - | Slack 에서 리뷰 요청 (`/review owner/repo#12`) | 완료 (2026-12, 서명 확인·허용 저장소. 승인 버튼은 일부러 안 둠) |
 | - | Gitea 연동 | 예정 (`ScmClient` 구현 하나 추가) |
 
 ## PR 하나가 들어오면
@@ -176,6 +177,24 @@ docker compose --profile server --profile agent up -d --build
 - n8n: 실제 n8n 3.4.4 에 워크플로를 불러와, 서명이 틀린 요청·닫힌 PR·초안 PR 은 버리고 정상 PR 만 FastAPI 를 거쳐 큐에 들어가는 것 확인
 - **아직**: 실제 모델·실제 GitHub PR 로 n8n 부터 코멘트까지 한 번에 돌린 기록, 기본 모드와 처리 시간 비교
 
+## Slack 에서 리뷰 요청
+
+웹훅을 걸 수 없는 저장소나, 이미 올라온 PR 을 다시 보고 싶을 때 Slack 에서 직접 리뷰를 겁니다.
+
+```
+/review my-org/shop-api#42
+/review https://github.com/my-org/shop-api/pull/42
+```
+
+1. Slack 앱의 슬래시 명령 `/review` 를 만들고 Request URL 을 `https://<서버>/slack/commands` 로 둡니다.
+2. 앱의 Signing Secret 을 `SLACK_SIGNING_SECRET` 에 넣습니다. 요청마다 `X-Slack-Signature` 서명과 타임스탬프(5분 안)를 확인해서, 다른 곳에서 보낸 요청이나 다시 보낸 요청은 401 로 막습니다.
+3. 받으면 PR 의 지금 커밋을 GitHub 에서 받아 웹훅과 같은 큐에 넣고, 요청한 사람에게만 "접수했어요"를 답합니다 (Slack 은 3초 안에 답을 받아야 해서 리뷰는 큐에서 따로 돕니다).
+4. 끝나면 PR 코멘트가 달리고 `SLACK_WEBHOOK_URL` 채널에 요약이 갑니다.
+
+실제 Slack 워크스페이스에 앱을 만들어 돌려 본 기록은 아직 없고, Slack 문서의 서명 예시 값과 통합 테스트로 확인했습니다.
+
+승인·머지 버튼은 일부러 두지 않았습니다. AI 지적은 놓치거나 잘못 짚는 경우가 있어서(측정에서도 나옴), 지적을 보고 고치거나 머지하는 건 사람이 PR 에서 합니다.
+
 ## 웹 화면
 
 `docker compose --profile server up -d --build` 로 띄우고 http://localhost:8080 에 들어가 `admin` / `ADMIN_PASSWORD` 로 로그인합니다.
@@ -279,7 +298,9 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 | `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise 면 `https://<호스트>/api/v3` |
 | `LIGHT_MODEL` / `HEAVY_MODEL` | (비어 있음) | 둘 다 정하면 파일마다 모델을 골라 씀 (예: `qwen2.5-coder:3b` / `qwen2.5-coder:14b`) |
 | `TESTS_MODE` | `off` | `off` / `process`(이 서버에서 실행, 믿을 수 있는 저장소만) / `docker`(일회용 컨테이너) |
-| `SLACK_WEBHOOK_URL` | (비어 있음) | Slack Incoming Webhook 주소 |
+| `SLACK_WEBHOOK_URL` | (비어 있음) | Slack Incoming Webhook 주소 (리뷰 끝 알림) |
+| `SLACK_SIGNING_SECRET` | (비어 있음) | Slack 앱 Signing Secret. 있으면 `/review` 명령을 받음 (아래 "Slack 에서 리뷰 요청") |
+| `SLACK_ALLOWED_REPOS` | (비어 있음) | Slack 에서 리뷰를 걸 수 있는 저장소, 쉼표로 구분 (예: `my-org/api,my-org/web`). 비우면 토큰으로 볼 수 있는 전부 |
 | `GITHUB_CLONE_URL` | `https://github.com` | 영향도 분석·테스트용으로 코드를 받을 주소 |
 
 ## 참고: 테스트 결과
@@ -320,6 +341,7 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
+- Slack 명령: Slack 문서 예시 값으로 서명 확인, 5분 넘은 요청·원문 바뀐 요청 거절, PR 표기 여러 모양 읽기, 허용 안 된 저장소는 큐에 안 넣기 (`SlackSignatureVerifierTest`, `PrReferenceTest`, `WebApiIntegrationTest`).
 - 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지 (`LlmStandardsJudgeTest`).
 - 키 한도: 모든 키가 분당 한도면 풀릴 때까지 기다렸다 다시 보내는지, 정해진 횟수 뒤 포기하는지 (`KeyPoolTest`, 실제로 기다리지 않게 바꿔 끼움).
 - 측정 채점: 놓친 이유를 검색 안 됨 / AI 안 짚음 / 판정 실패로 나누는지 (`MissReasonTest`).

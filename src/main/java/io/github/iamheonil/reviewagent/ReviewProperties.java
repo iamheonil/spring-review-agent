@@ -85,8 +85,13 @@ public record ReviewProperties(
             @DefaultValue("40") int lightMaxLines) {
     }
 
-    /** @param webhookUrl Slack Incoming Webhook 주소. 비어 있으면 알림을 보내지 않는다. */
-    public record Slack(@DefaultValue("") String webhookUrl) {
+    /**
+     * @param webhookUrl          Slack Incoming Webhook 주소. 비어 있으면 알림을 보내지 않는다.
+     * @param signingSecret       Slack 앱의 Signing Secret. 비어 있으면 Slack 명령(/review)을 받지 않는다.
+     * @param allowedRepositories Slack 에서 리뷰를 걸 수 있는 저장소(쉼표로 구분). 비우면 토큰으로 볼 수 있는 저장소 전부
+     */
+    public record Slack(@DefaultValue("") String webhookUrl, @DefaultValue("") String signingSecret,
+                        @DefaultValue("") String allowedRepositories) {
     }
 
     /**

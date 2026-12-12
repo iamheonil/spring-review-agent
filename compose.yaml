@@ -56,6 +56,8 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}   # 비우면 웹훅만 꺼짐 (화면에서 PR 번호로 리뷰는 가능)
       TESTS_MODE: ${TESTS_MODE:-off}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+      SLACK_ALLOWED_REPOS: ${SLACK_ALLOWED_REPOS:-}
       # LangGraph 모드: 큐는 파이썬 워커가 꺼내고, Spring 은 도구 API(/internal/tools)만 맡는다
       REVIEW_WORKER_ENABLED: ${REVIEW_WORKER_ENABLED:-true}
       AGENT_TOKEN: ${AGENT_TOKEN:-}

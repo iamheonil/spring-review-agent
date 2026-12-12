@@ -52,6 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "review.worker.enabled=false",
         "review.top-k=13",
         "review.github.webhook-secret=test-secret",
+        "review.slack.signing-secret=test-slack-secret",
+        "review.slack.allowed-repositories=acme/shop",
         "review.workspace-dir=build/web-test-workspaces",
         "review.data-dir=build/web-test-data",
         "review.secret-key=test-master-key",
@@ -268,5 +270,30 @@ class WebApiIntegrationTest {
         assertThat(jdbc.sql("SELECT status FROM eval_run WHERE id = :id").param("id", alive).query(String.class).single())
                 .as("명령줄에서 지금 돌고 있는 측정은 건드리지 않는다").isEqualTo("RUNNING");
         jdbc.sql("DELETE FROM eval_run").update();
+    }
+
+    @Test
+    void Slack_명령으로_리뷰를_걸면_서명을_확인하고_큐에_넣는다() throws Exception {
+        var signer = new io.github.iamheonil.reviewagent.slack.SlackSignatureVerifier("test-slack-secret", java.time.Clock.systemUTC());
+        String ts = String.valueOf(java.time.Instant.now().getEpochSecond());
+        String body = "command=%2Freview&user_name=heonil&text=acme%2Fshop%2342";
+
+        mvc.perform(post("/slack/commands").contentType(MediaType.APPLICATION_FORM_URLENCODED).content(body)
+                        .header("X-Slack-Request-Timestamp", ts).header("X-Slack-Signature", "v0=00"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/slack/commands").contentType(MediaType.APPLICATION_FORM_URLENCODED).content(body)
+                        .header("X-Slack-Request-Timestamp", ts).header("X-Slack-Signature", signer.signatureOf(ts, body.getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response_type").value("ephemeral"))
+                .andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.containsString("리뷰를 접수했어요: acme/shop#42")));
+        assertThat(jdbc.sql("SELECT count(*) FROM review_job WHERE repository = 'acme/shop' AND pr_number = 42 AND status = 'QUEUED'")
+                .query(Long.class).single()).isEqualTo(1);
+
+        String other = "command=%2Freview&user_name=heonil&text=evil%2Frepo%231";
+        mvc.perform(post("/slack/commands").contentType(MediaType.APPLICATION_FORM_URLENCODED).content(other)
+                        .header("X-Slack-Request-Timestamp", ts).header("X-Slack-Signature", signer.signatureOf(ts, other.getBytes(StandardCharsets.UTF_8))))
+                .andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.containsString("걸 수 없는 저장소")));
+        assertThat(jdbc.sql("SELECT count(*) FROM review_job WHERE repository = 'evil/repo'").query(Long.class).single()).isZero();
     }
 }

@@ -5,12 +5,11 @@ import java.util.Map;
 
 import io.github.iamheonil.reviewagent.ReviewProperties;
 import io.github.iamheonil.reviewagent.ai.AiSettingsService;
-import io.github.iamheonil.reviewagent.job.NewReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
+import io.github.iamheonil.reviewagent.job.ReviewRequester;
 import io.github.iamheonil.reviewagent.rules.Rule;
 import io.github.iamheonil.reviewagent.rules.RuleIndexer;
 import io.github.iamheonil.reviewagent.rules.RuleRepository;
-import io.github.iamheonil.reviewagent.scm.ScmClient;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -30,23 +29,24 @@ public class ReviewApiController {
 
     private final ReviewQueries queries;
     private final ReviewJobRepository jobs;
-    private final ScmClient scm;
     private final RuleRepository rules;
     private final RuleIndexer indexer;
     private final ReviewProperties properties;
     private final AiSettingsService aiSettings;
     private final JdbcClient jdbc;
+    private final ReviewRequester requester;
 
-    public ReviewApiController(ReviewQueries queries, ReviewJobRepository jobs, ScmClient scm, RuleRepository rules,
-                               RuleIndexer indexer, ReviewProperties properties, AiSettingsService aiSettings, JdbcClient jdbc) {
+    public ReviewApiController(ReviewQueries queries, ReviewJobRepository jobs, RuleRepository rules,
+                               RuleIndexer indexer, ReviewProperties properties, AiSettingsService aiSettings, JdbcClient jdbc,
+                               ReviewRequester requester) {
         this.queries = queries;
         this.jobs = jobs;
-        this.scm = scm;
         this.rules = rules;
         this.indexer = indexer;
         this.properties = properties;
         this.aiSettings = aiSettings;
         this.jdbc = jdbc;
+        this.requester = requester;
     }
 
     public record Dashboard(ReviewQueries.Summary summary, List<ReviewQueries.Daily> daily,
@@ -103,25 +103,15 @@ public class ReviewApiController {
     /** 웹훅 없이 PR 번호로 직접 리뷰를 건다. 같은 커밋이 이미 있으면 그 작업을 다시 돌린다. */
     @PostMapping("/reviews")
     public ResponseEntity<Map<String, Object>> create(@RequestBody ManualReview body) {
-        if (body.repository() == null || body.repository().startsWith("eval/") || body.prNumber() <= 0) {
-            return ResponseEntity.badRequest().body(Map.of("error", "저장소(owner/name)와 PR 번호를 확인하세요"));
-        }
-        String sha;
         try {
-            sha = scm.headSha(body.repository().trim(), body.prNumber());
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", "PR 을 가져오지 못했습니다: " + e.getMessage()));
+            ReviewRequester.Requested r = requester.request(body.repository(), body.prNumber());
+            return ResponseEntity.status(r.requeued() ? HttpStatus.OK : HttpStatus.CREATED)
+                    .body(Map.of("id", r.jobId(), "requeued", r.requeued()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (ReviewRequester.ScmUnavailable e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", e.getMessage()));
         }
-        String repo = body.repository().trim();
-        if (!jobs.enqueue(new NewReviewJob(repo, body.prNumber(), sha))) {
-            Long existing = jdbc.sql("SELECT id FROM review_job WHERE repository = :r AND pr_number = :n AND head_sha = :s")
-                    .param("r", repo).param("n", body.prNumber()).param("s", sha).query(Long.class).single();
-            jobs.requeue(existing);
-            return ResponseEntity.ok(Map.of("id", existing, "requeued", true));
-        }
-        Long id = jdbc.sql("SELECT id FROM review_job WHERE repository = :r AND pr_number = :n AND head_sha = :s")
-                .param("r", repo).param("n", body.prNumber()).param("s", sha).query(Long.class).single();
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id, "requeued", false));
     }
 
     public record RulesetView(String name, int indexed, boolean isDefault, List<Rule> rules) {

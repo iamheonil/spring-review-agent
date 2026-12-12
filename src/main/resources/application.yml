@@ -91,6 +91,9 @@ review:
     light-max-lines: 40
   slack:
     webhook-url: ${SLACK_WEBHOOK_URL:}
+    # Slack 앱의 슬래시 명령(/review owner/repo#12)을 받을 때. 비우면 /slack/commands 가 꺼진다
+    signing-secret: ${SLACK_SIGNING_SECRET:}
+    allowed-repositories: ${SLACK_ALLOWED_REPOS:}
   # LangGraph 워커(agent/)가 /internal/tools 를 부를 때 쓰는 비밀값. 비우면 도구 API 가 꺼진다
   agent:
     token: ${AGENT_TOKEN:}
