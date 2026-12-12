@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, setUnauthorizedHandler } from './api'
 import { IconDashboard, IconEval, IconReviews, IconRules, IconSettings } from './icons'
 import Login from './pages/Login'
-import DashboardPage from './pages/Dashboard'
-import ReviewsPage from './pages/Reviews'
-import ReviewDetailPage from './pages/ReviewDetail'
-import EvalPage from './pages/Eval'
-import RulesPage from './pages/Rules'
-import SettingsPage from './pages/Settings'
+
+// 화면별로 나눠 받는다. 그래프(recharts)·마크다운은 그 화면을 열 때만 내려받아 첫 화면이 가볍다
+const DashboardPage = lazy(() => import('./pages/Dashboard'))
+const ReviewsPage = lazy(() => import('./pages/Reviews'))
+const ReviewDetailPage = lazy(() => import('./pages/ReviewDetail'))
+const EvalPage = lazy(() => import('./pages/Eval'))
+const RulesPage = lazy(() => import('./pages/Rules'))
+const SettingsPage = lazy(() => import('./pages/Settings'))
 
 export default function App() {
   const [user, setUser] = useState<string | null | undefined>(undefined)
@@ -64,6 +66,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
+        <Suspense fallback={<div className="empty">불러오는 중…</div>}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/reviews" element={<ReviewsPage />} />
@@ -75,6 +78,7 @@ export default function App() {
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="*" element={<div className="empty">없는 화면입니다</div>} />
         </Routes>
+        </Suspense>
       </main>
     </div>
   )

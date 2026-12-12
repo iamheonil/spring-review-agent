@@ -5,7 +5,6 @@ import react from '@vitejs/plugin-react'
 // npm run build → dist/ (Gradle 빌드가 Spring Boot 의 static/ 으로 복사)
 export default defineConfig({
   plugins: [react()],
-  build: { chunkSizeWarningLimit: 1500 },
   server: {
     proxy: {
       '/api': 'http://localhost:8080',
