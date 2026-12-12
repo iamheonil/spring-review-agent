@@ -1,18 +1,28 @@
 # spring-review-agent
 
-Spring Boot / Spring Framework 프로젝트의 PR을 **팀 개발표준 문서 기준으로 자동 점검**하는 리뷰 에이전트입니다.
-PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위반을 짚고, 근거 문서 위치와 함께 PR 코멘트로 남깁니다.
-머지 판단은 사람이 합니다.
+[![CI](https://github.com/iamheonil/spring-review-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/iamheonil/spring-review-agent/actions/workflows/ci.yml)
 
-- **규칙 세트 교체**: 표준 문서를 Markdown 규칙 세트로 넣으면 프로젝트마다 다른 표준으로 점검합니다.
-- **로컬 모델만으로 동작**: 기본 설정은 Ollama(채팅·임베딩)라 외부 API 없이 돌아갑니다. 외부 API를 쓸 수 없는 환경을 염두에 두고 설계했습니다.
-- **API 키로 클라우드 모델도**: PC 사양이 낮거나 회사에서 API 키를 주면, 웹 화면에서 판정 모델을 Claude / OpenAI / Google AI Studio(Gemini) 로 바꿔 씁니다. 재시작 없이 다음 리뷰부터 적용되고, 키는 암호화해서 저장합니다. 규칙 검색(임베딩)은 그대로 로컬입니다.
-- **API 키 여러 개 묶어 쓰기**: 개인 키·회사 키·다른 회사 AI 키를 예비 키로 넣어 두면, 쓰던 키가 한도(429)·크레딧 소진·장애로 막힐 때 다음 키로 바로 넘어갑니다. 마지막 예비로 로컬 Ollama 를 두면 클라우드가 다 막혀도 리뷰가 멈추지 않습니다.
-- **웹 화면**: 대시보드, 리뷰 목록·상세(지적·PR 코멘트·영향도·테스트), PR 번호로 직접 리뷰, 정확도 측정 실행·비교, 규칙 보기, 설정.
-- **근거 없는 지적은 버림**: LLM이 낸 지적은 코드로 다시 확인해서, 검색된 규칙이 아니거나 이번 PR에서 바뀐 줄이 아니면 뺍니다.
-- **LangGraph 모드**: GitHub → n8n → FastAPI → 큐 → LangGraph 워커로 받아서, 흐름(갈림길·되돌아가기)은 LangGraph 가 정하고 자바 코드 분석은 Spring 이 맡습니다. 테스트가 실패했는데 원인 줄을 못 찾으면 Diff 를 더 넓게 다시 보고 다시 분석합니다 (아래 "LangGraph 모드").
+Spring 프로젝트의 PR 을 **팀 개발표준 문서 기준으로 1차 리뷰**하는 에이전트입니다.
+PR 이 올라오면 바뀐 코드와 관련된 표준 규칙을 찾아(RAG) 위반한 줄을 짚고, 근거 규칙과 함께 PR 코멘트로 남깁니다. **고치거나 머지하는 건 사람이 합니다.**
 
-![흐름도](docs/architecture.png)
+```mermaid
+flowchart LR
+  PR[GitHub PR] --> IN{입구}
+  IN -->|기본 모드| SPRING[Spring 웹훅]
+  IN -->|LangGraph 모드| N8N["n8n<br/>서명 확인·거르기"] --> API["FastAPI<br/>접수 후 바로 202"]
+  SPRING --> Q[("작업 큐<br/>PostgreSQL")]
+  API --> Q
+  Q --> FLOW["Diff → 영향도 → 규칙 검색 (pgvector) → AI 판정 → 근거 확인 → 관련 테스트"]
+  FLOW -->|테스트 실패, 원인 못 찾음| WIDE["Diff 를 넓혀 다시 분석<br/>최대 3번"]
+  WIDE --> FLOW
+  FLOW --> OUT[PR 코멘트 + Slack 알림]
+```
+
+- **규칙 세트만 바꾸면 다른 팀 표준으로**: 표준 문서를 Markdown 으로 옮겨 넣으면 그 규칙으로 점검합니다. 샘플로 Spring 규칙 17개가 들어 있습니다.
+- **AI 지적을 그대로 믿지 않음**: 검색된 규칙인지, 이번 PR 에서 바뀐 줄인지, 그 줄에 위반 흔적(단서)이 있는지 코드로 다시 보고, 안 맞으면 버립니다.
+- **폐쇄망에서도**: 기본은 로컬 모델(Ollama)이라 외부 API 없이 돕니다. 웹 화면에서 Claude / OpenAI / Gemini 로 바꿔 쓸 수 있고, 키는 암호화해서 저장합니다.
+- **한도에 걸려도 안 멈춤**: 키 여러 개를 줄 세워 두면 막힌 키를 건너뛰고, 전부 분당 한도면 풀릴 때까지 기다렸다 다시 보냅니다.
+- **잘 되는지 숫자로 확인**: 위반을 일부러 넣은 샘플 PR 묶음으로 재현율·정밀도를 재고, 놓친 이유(검색 / 판정 / 실패)까지 리포트에 남깁니다.
 
 ## 진행 상황
 
@@ -20,12 +30,12 @@ PR이 올라오면 바뀐 코드와 관련된 표준 규칙을 RAG로 찾아 위
 |---|---|---|
 | 1 | 웹훅 → 작업 큐 → Diff 분석 + 표준 RAG → 근거 검증 → PR 코멘트 | 완료 |
 | 2 | 영향도 분석(JavaParser 호출 관계, Mapper XML), 관련 테스트 실행, 실패 시 재실행·원인 분석 | 완료 |
-| 3 | 변경별 모델 라우팅, Slack 알림, 샘플 PR 10개 측정 명령 | 완료 |
-| 4 | 웹 화면(React) + 판정 모델 전환(로컬 Ollama / Claude / OpenAI / Gemini), 로그인, API 키 암호화 저장 | 완료 |
-| 4-1 | 예비 키: 한도·장애 시 다음 키로 자동 전환, 순서대로 / 돌아가며 나눠 쓰기, 키별 상태·사용량 | 완료 |
-| 5 | LangGraph 모드: n8n(서명 확인·거르기) → FastAPI(접수) → PostgreSQL 큐 → LangGraph 워커 → Spring 도구 API, 원인 못 찾으면 Diff 를 넓혀 다시 분석하는 루프 | 완료 (실제 모델로 끝까지 돌린 기록은 아직) |
-| - | 샘플 PR 로 돌려 본 결과 | 로컬 7B(CPU)·Gemini 로 확인 (아래 "참고: 테스트 결과") |
+| 3 | 변경별 모델 라우팅, Slack 알림, 샘플 PR 측정 명령 | 완료 (라우팅 효과는 아직 안 잼) |
+| 4 | 웹 화면(React) + 판정 모델 전환(로컬 Ollama / Claude / OpenAI / Gemini), 로그인, API 키 암호화 저장, 예비 키 | 완료 |
+| 5 | LangGraph 모드: n8n → FastAPI → PostgreSQL 큐 → LangGraph 워커 → Spring 도구 API, 원인 못 찾으면 Diff 를 넓혀 다시 분석하는 루프 | 완료 (실제 모델로 끝까지 돌린 기록은 아직) |
+| 6 | 요즘 Spring 규칙 5개(읽기 전용 트랜잭션, 자기 호출, N+1, RestClient, ProblemDetail), 분당 한도 대기·재시도, 판정 형식 오류 재질문, 측정 리포트에 놓친 이유, CI | 완료 (2026-12) |
 | - | 실제 저장소 PR 에 코멘트 남긴 기록 | 아직 |
+| - | Slack 에서 리뷰 요청·확인 버튼 | 아직 (지금 Slack 은 결과 알림만) |
 | - | Gitea 연동 | 예정 (`ScmClient` 구현 하나 추가) |
 
 ## PR 하나가 들어오면
@@ -175,7 +185,7 @@ docker compose --profile server --profile agent up -d --build
 |---|---|
 | 대시보드 | 리뷰 수·지적 수·평균 처리 시간, 최근 14일 리뷰 수, 자주 걸린 규칙, 최근 정확도 측정, **AI 키 상태**(키별 오늘 호출·한도 걸림·토큰) |
 | 리뷰 | 목록(상태·저장소로 거르기), **PR 번호로 직접 리뷰** (웹훅 없이), 상세에서 단계 진행·지적과 해당 코드·뺀 지적·PR 코멘트 원문·영향 경로·테스트 결과, 다시 돌리기 |
-| 정확도 측정 | 샘플 PR 10개를 지금 모델로 돌리고 진행률 표시, 회차별 재현율·정밀도 그래프로 모델끼리 비교. 명령줄 측정도 같이 기록됨 |
+| 정확도 측정 | 샘플 PR 묶음을 지금 모델로 돌리고 진행률 표시, 회차별 재현율·정밀도 그래프로 모델끼리 비교. 명령줄 측정도 같이 기록됨 |
 | 규칙 | 규칙 세트·색인 수, 규칙마다 적용 계층·출처·단서 |
 | 설정 | 판정 모델 고르기(로컬 Ollama / Claude / OpenAI / Google AI Studio), API 키, 모델 이름, 라우팅(가벼운/고성능), **연결 테스트**, **예비 키** 추가·순서·켜고 끄기 |
 
@@ -290,6 +300,9 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 
 ## 테스트
 
+푸시마다 GitHub Actions 가 세 가지를 돌립니다 (`.github/workflows/ci.yml`): Spring 테스트(Testcontainers), LangGraph 워커 pytest(실제 PostgreSQL), 웹 화면 타입 검사·빌드.
+모델은 부르지 않습니다(가짜 모델·가짜 API 서버).
+
 ```bash
 ./gradlew test
 ```
@@ -307,7 +320,10 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돕니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
-- 측정 케이스 묶음(`CaseSetsTest`): 세 묶음 모두 정답 줄이 실제로 추가된 줄에 있는지, 파일 수가 상한(30개) 안인지 (모델 없이).
+- 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지 (`LlmStandardsJudgeTest`).
+- 키 한도: 모든 키가 분당 한도면 풀릴 때까지 기다렸다 다시 보내는지, 정해진 횟수 뒤 포기하는지 (`KeyPoolTest`, 실제로 기다리지 않게 바꿔 끼움).
+- 측정 채점: 놓친 이유를 검색 안 됨 / AI 안 짚음 / 판정 실패로 나누는지 (`MissReasonTest`).
+- 측정 케이스 묶음(`CaseSetsTest`): 다섯 묶음 모두 정답 줄이 실제로 추가된 줄에 있는지, 파일 수가 상한(30개) 안인지 (모델 없이).
 - 도구 API(`ToolApiIntegrationTest`): 토큰 확인, 순서가 틀린 호출은 409, 원인 못 찾음 → 범위 넓혀 다시 분석 → 리포트, 같은 단계를 다시 불러도 LLM 을 다시 안 부르는지.
 
 파이썬(LangGraph 워커·FastAPI):
