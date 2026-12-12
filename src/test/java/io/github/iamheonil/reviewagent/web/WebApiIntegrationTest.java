@@ -310,4 +310,13 @@ class WebApiIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().exists("Retry-After"));
     }
+
+    @Test
+    void 화면_응답에_보안_헤더가_붙는다() throws Exception {
+        mvc.perform(get("/api/auth/me"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Security-Policy", org.hamcrest.Matchers.containsString("frame-ancestors 'none'")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Referrer-Policy", "same-origin"));
+    }
 }
