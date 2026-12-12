@@ -71,5 +71,11 @@ class CitationVerifierTest {
         assertThat(hit.test("SQL-001", "SELECT * FROM orders")).isTrue();
         assertThat(hit.test("SQL-001", "long countAll();")).isFalse();
         assertThat(hit.test("SVC-001", "long count();")).isFalse();
+        assertThat(hit.test("SQL-002", "    <select id=\"findByProduct\" resultType=\"com.example.shop.review.Review\">")).isTrue();
+        assertThat(hit.test("SQL-002", "          FROM reviews")).isTrue();
+        assertThat(hit.test("SQL-002", "    List<Review> findByProduct(@Param(\"productCode\") String productCode);"))
+                .as("Mapper 인터페이스 선언 줄 (3회차 잘못된 지적)").isFalse();
+        assertThat(repo.find("spring-common", "SVC-001").orElseThrow().appliesTo())
+                .as("서비스의 @Transactional 은 SVC-001 대상 아님 (3회차 잘못된 지적)").doesNotContain("service");
     }
 }

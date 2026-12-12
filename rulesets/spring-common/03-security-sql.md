@@ -25,6 +25,9 @@ DB 비밀번호, API 키, 암호화 키를 소스나 설정 파일에 그대로 
 ## SQL-002 목록 조회에는 건수 제한을 둔다
 - 적용: mapper-xml, repository
 - 출처: spring-common 샘플 / 보안과 SQL
+- 단서: (?i)<select\b|\bselect\b|\bfrom\b|\bwhere\b|order\s+by
 
 화면이나 API 로 나가는 목록 조회는 페이징(`LIMIT/OFFSET`, `ROWNUM`, `Pageable`)이나 최대 건수를 둔다.
 조건 없이 전체를 읽는 쿼리는 데이터가 늘면 장애가 된다.
+지적은 SQL 이 적힌 줄(XML 의 `<select>`·`SELECT`·`FROM`, 자바 문자열 쿼리)에 한다. Mapper 인터페이스의 메서드 선언 줄은 지적하지 않는다.
+`COUNT(*)` 처럼 한 건만 돌려주는 쿼리는 대상이 아니다.
