@@ -248,25 +248,30 @@ public class EvalService {
                 .orElse(new VerifiedFindings(List.of(), List.of()));
         JudgeResult judged = steps.load(jobId, "JUDGE", JudgeResult.class).orElse(new JudgeResult(List.of(), List.of(), Map.of()));
         TestsResult tests = steps.load(jobId, "TESTS", TestsResult.class).orElse(null);
-        int retrievedRules = steps.load(jobId, "RETRIEVE_RULES", io.github.iamheonil.reviewagent.review.StepResults.RetrievedRules.class)
-                .map(r -> r.byPath().values().stream().mapToInt(List::size).sum()).orElse(0);
+        Map<String, List<io.github.iamheonil.reviewagent.rules.Rule>> retrieved = steps.load(jobId, "RETRIEVE_RULES",
+                        io.github.iamheonil.reviewagent.review.StepResults.RetrievedRules.class)
+                .map(io.github.iamheonil.reviewagent.review.StepResults.RetrievedRules::byPath).orElse(Map.of());
+        int retrievedRules = retrieved.values().stream().mapToInt(List::size).sum();
         FailureAnalysis failure = steps.load(jobId, "FAILURE_ANALYSIS", FailureAnalysis.class).orElse(null);
 
         List<Finding> unmatched = new ArrayList<>(verified.kept());
         List<String> missed = new ArrayList<>();
         int tp = 0;
+        int duplicates = 0;
         for (EvalCase.Expected e : c.findings()) {
             Set<Integer> lines = e.matches().stream()
                     .flatMap(m -> linesMatching(diff, e.path(), m).stream())
                     .collect(Collectors.toSet());
-            Finding hit = unmatched.stream()
+            List<Finding> hits = unmatched.stream()
                     .filter(f -> f.ruleId().equals(e.ruleId()) && f.path().equals(e.path()) && lines.contains(f.line()))
-                    .findFirst().orElse(null);
-            if (hit != null) {
+                    .toList();
+            if (!hits.isEmpty()) {
                 tp++;
-                unmatched.remove(hit);
+                // 같은 위반을 정답 줄 여러 곳에서 짚은 것(예: create() 를 두 번 부른 두 줄)은 잘못이 아니라 중복으로 센다
+                duplicates += hits.size() - 1;
+                unmatched.removeAll(hits);
             } else {
-                missed.add(e.ruleId());
+                missed.add(e.ruleId() + "(" + missReason(e, judged, retrieved) + ")");
             }
         }
         List<String> wrong = unmatched.stream().map(f -> f.ruleId() + "@" + shortPath(f.path()) + ":" + f.line()).toList();
@@ -286,8 +291,22 @@ public class EvalService {
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
         return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
                 testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size(),
-                diff.files().size());
+                diff.files().size(), duplicates);
     }
+
+    /** 놓친 이유: 그 파일 판정이 실패했나, 정답 규칙이 검색 후보에 없었나(RAG 쪽), 후보에 있었는데 AI 가 안 짚었나(판정 쪽) */
+    static String missReason(EvalCase.Expected e, JudgeResult judged,
+                             Map<String, List<io.github.iamheonil.reviewagent.rules.Rule>> retrieved) {
+        if (judged.failedFiles().contains(e.path())) {
+            return MISS_JUDGE_FAILED;
+        }
+        boolean found = retrieved.getOrDefault(e.path(), List.of()).stream().anyMatch(r -> r.id().equals(e.ruleId()));
+        return found ? MISS_NOT_FLAGGED : MISS_NOT_RETRIEVED;
+    }
+
+    static final String MISS_JUDGE_FAILED = "판정 실패";
+    static final String MISS_NOT_RETRIEVED = "검색 안 됨";
+    static final String MISS_NOT_FLAGGED = "AI 안 짚음";
 
     static Set<Integer> linesMatching(DiffResult diff, String path, String match) {
         return diff.files().stream()
@@ -320,15 +339,21 @@ public class EvalService {
         md.append("| 잘못된 지적 | ").append(fp).append(" |\n");
         md.append("| 재현율 (맞힘 / 정답) | ").append(percent(tp, tp + fn)).append(" |\n");
         md.append("| 정밀도 (맞힘 / 남긴 지적) | ").append(percent(tp, tp + fp)).append(" |\n");
-        md.append("| 근거 확인·재확인에서 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n\n");
+        md.append("| 근거 확인·재확인에서 뺀 지적 | ").append(results.stream().mapToInt(CaseResult::dropped).sum()).append(" |\n");
+        md.append("| 같은 위반을 다른 정답 줄에서 또 짚음 (잘못으로 안 셈) | ").append(results.stream().mapToInt(CaseResult::duplicates).sum()).append(" |\n");
+        md.append("| 놓친 이유: 검색 안 됨 / AI 안 짚음 / 판정 실패 | ")
+                .append(countMiss(results, MISS_NOT_RETRIEVED)).append(" / ")
+                .append(countMiss(results, MISS_NOT_FLAGGED)).append(" / ")
+                .append(countMiss(results, MISS_JUDGE_FAILED)).append(" |\n\n");
 
-        md.append("| 케이스 | 파일 | 맞힘 | 놓침 | 잘못 | 근거 확인·재확인에서 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+        md.append("| 케이스 | 파일 | 맞힘 | 놓침 | 잘못 | 중복 | 근거 확인·재확인에서 뺌 | 검색된 규칙 | LLM 지적 | 판정 실패 | 테스트 감지 | 모델 | 시간 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (CaseResult r : results) {
             md.append("| ").append(r.evalCase().id()).append(" ").append(r.evalCase().title())
                     .append(" | ").append(r.files())
                     .append(" | ").append(r.tp())
                     .append(" | ").append(r.fn()).append(r.missed().isEmpty() ? "" : " " + r.missed())
                     .append(" | ").append(r.fp()).append(r.wrong().isEmpty() ? "" : " " + r.wrong())
+                    .append(" | ").append(r.duplicates())
                     .append(" | ").append(r.dropped())
                     .append(" | ").append(r.retrievedRules())
                     .append(" | ").append(r.rawFindings())
@@ -368,6 +393,7 @@ public class EvalService {
             m.put("fp", r.fp());
             m.put("missed", r.missed());
             m.put("wrong", r.wrong());
+            m.put("duplicates", r.duplicates());
             m.put("dropped", r.dropped());
             m.put("testCheck", r.testCheck());
             m.put("ms", r.ms());
@@ -428,6 +454,10 @@ public class EvalService {
         return b == 0 ? "-" : Math.round(a * 1000.0 / b) / 10.0 + "%";
     }
 
+    private static long countMiss(List<CaseResult> results, String reason) {
+        return results.stream().flatMap(r -> r.missed().stream()).filter(m -> m.endsWith("(" + reason + ")")).count();
+    }
+
     private static String shortPath(String path) {
         return path.substring(path.lastIndexOf('/') + 1);
     }
@@ -436,10 +466,11 @@ public class EvalService {
      * @param retrievedRules 파일별로 검색된 규칙 수의 합. 0 이면 LLM 을 부르지 않은 것
      * @param judgeFailures  판정 실패(모델 응답을 못 읽음 등) 파일 수
      * @param rawFindings    근거 검증 전 LLM 이 낸 지적 수
+     * @param duplicates     같은 위반을 다른 정답 줄에서 또 짚은 수 (맞힘·잘못 어느 쪽에도 안 셈)
      */
     record CaseResult(EvalCase evalCase, int tp, int fn, int fp, List<String> missed, List<String> wrong, int dropped,
                       String testCheck, long ms, Map<String, Long> tiers, String error,
-                      int retrievedRules, int judgeFailures, int rawFindings, int files) {
+                      int retrievedRules, int judgeFailures, int rawFindings, int files, int duplicates) {
     }
 
 }
