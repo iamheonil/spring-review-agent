@@ -218,6 +218,7 @@ docker compose --profile server --profile agent up -d --build
 - API 키는 AES-256-GCM 으로 암호화해서 저장하고, 화면·API 응답에는 앞뒤 4자리만 보냅니다. 암호화 키는 `APP_SECRET_KEY`, 없으면 `data/secret.key` 를 만들어 씁니다(DB 와 따로 보관).
 - 저장하면 다음 호출부터 새 모델을 씁니다(재시작 없음). 최신 Claude 모델은 `temperature` 를 받지 않아 보내지 않고, OpenAI 는 Responses API, Gemini 는 AI Studio API 키 방식(`generateContent`, Vertex AI 아님)으로 부릅니다.
 - 클라우드를 고르면 바뀐 코드 일부와 검색된 규칙이 그 회사 API 로 나갑니다. 화면에도 이 안내를 띄웁니다.
+- 관리자 로그인은 같은 주소에서 10분 안에 5번 틀리면 10분 동안 막습니다(맞는 비밀번호도, 429 + `Retry-After`).
 - 화면과 `/api/**` 는 로그인(세션 + CSRF)이 필요하고, 웹훅은 로그인 대신 HMAC 서명으로 확인합니다. `WEBHOOK_SECRET` 이 없으면 웹훅만 꺼지고 화면은 그대로 씁니다.
 
 ### 예비 키 (여러 키 묶어 쓰기)
@@ -341,6 +342,7 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
   Claude 요청에 `temperature` 가 없는지 확인합니다. (실제 API 호출 결과는 아직 측정하지 않았습니다)
   LLM·GitHub 만 대역으로 바꾸고 DB·벡터 검색·git apply 는 실제로 돌아갑니다. Docker 가 필요합니다.
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
+- 로그인 제한: 5번 틀리면 맞는 비밀번호도 429, 시간이 지나면 풀림, 성공하면 다시 셈 (`LoginThrottleTest`, `WebApiIntegrationTest`).
 - Slack 명령: Slack 문서 예시 값으로 서명 확인, 5분 넘은 요청·원문 바뀐 요청 거절, PR 표기 여러 모양 읽기, 허용 안 된 저장소는 큐에 안 넣기 (`SlackSignatureVerifierTest`, `PrReferenceTest`, `WebApiIntegrationTest`).
 - 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지 (`LlmStandardsJudgeTest`).
 - 키 한도: 모든 키가 분당 한도면 풀릴 때까지 기다렸다 다시 보내는지, 정해진 횟수 뒤 포기하는지 (`KeyPoolTest`, 실제로 기다리지 않게 바꿔 끼움).

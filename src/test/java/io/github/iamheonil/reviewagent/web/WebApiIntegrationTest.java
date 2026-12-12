@@ -296,4 +296,18 @@ class WebApiIntegrationTest {
                 .andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.containsString("걸 수 없는 저장소")));
         assertThat(jdbc.sql("SELECT count(*) FROM review_job WHERE repository = 'evil/repo'").query(Long.class).single()).isZero();
     }
+
+    @Test
+    void 비밀번호를_다섯_번_틀리면_맞는_비밀번호도_잠시_막는다() throws Exception {
+        org.springframework.test.web.servlet.request.RequestPostProcessor from = r -> { r.setRemoteAddr("10.9.9.9"); return r; };
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post("/api/auth/login").with(csrf()).with(from).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"username\":\"admin\",\"password\":\"guess-" + i + "\"}"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post("/api/auth/login").with(csrf()).with(from).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"pw-1234\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().exists("Retry-After"));
+    }
 }

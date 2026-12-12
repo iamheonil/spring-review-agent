@@ -28,6 +28,7 @@ public class AuthController {
 
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository contextRepository;
+    private final LoginThrottle throttle = new LoginThrottle(java.time.Clock.systemUTC());
 
     public AuthController(AuthenticationManager authenticationManager, SecurityContextRepository contextRepository) {
         this.authenticationManager = authenticationManager;
@@ -39,6 +40,14 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<Map<String, String>> login(@RequestBody LoginRequest body, HttpServletRequest req, HttpServletResponse res) {
+        String client = req.getRemoteAddr();
+        java.time.Duration locked = throttle.lockedFor(client);
+        if (locked != null) {
+            long minutes = Math.max(1, (locked.toSeconds() + 59) / 60);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", String.valueOf(locked.toSeconds()))
+                    .body(Map.of("error", "비밀번호를 여러 번 틀려서 잠시 막았습니다. " + minutes + "분 뒤에 다시 해 주세요"));
+        }
         try {
             Authentication auth = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(body.username(), body.password()));
@@ -49,8 +58,10 @@ public class AuthController {
             context.setAuthentication(auth);
             SecurityContextHolder.setContext(context);
             contextRepository.saveContext(context, req, res);
+            throttle.succeeded(client);
             return ResponseEntity.ok(Map.of("username", auth.getName()));
         } catch (AuthenticationException e) {
+            throttle.failed(client);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "아이디 또는 비밀번호가 틀렸습니다"));
         }
     }
