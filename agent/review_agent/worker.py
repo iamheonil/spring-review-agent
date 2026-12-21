@@ -11,20 +11,43 @@ from psycopg_pool import ConnectionPool
 from .config import Settings
 from .graph import build_graph, run_review
 from .job_queue import Job, JobQueue
-from .tools import SpringTools
+from .tools import SpringTools, Superseded
 
 log = logging.getLogger("review_agent.worker")
 
 
-def process(queue: JobQueue, graph, job: Job, max_attempts: int) -> None:
+# 작업 하나를 도는 동안 이 간격으로 "아직 일하는 중"을 남긴다 (로컬 모델이면 리뷰가 10분을 쉽게 넘긴다)
+HEARTBEAT_SECONDS = 60.0
+
+
+def _heartbeat(queue: JobQueue, job: Job, done: threading.Event, every: float) -> None:
+    while not done.wait(every):
+        try:
+            if not queue.touch(job):
+                log.warning("작업 %s 을 더 이상 잡고 있지 않습니다 (다른 워커가 다시 꺼냄)", job.id)
+        except Exception as e:  # DB 가 잠깐 끊겨도 리뷰는 계속
+            log.debug("작업 %s heartbeat 실패: %s", job.id, e)
+
+
+def process(queue: JobQueue, graph, job: Job, max_attempts: int, heartbeat_seconds: float = HEARTBEAT_SECONDS) -> None:
+    done = threading.Event()
+    beat = threading.Thread(target=_heartbeat, args=(queue, job, done, heartbeat_seconds),
+                            name=f"heartbeat-{job.id}", daemon=True)
+    beat.start()
     try:
         state = run_review(graph, job.id)
-        queue.mark_done(job.id)
+        queue.mark_done(job)
         log.info("작업 %s 끝 (%s#%s): %s → %s", job.id, job.repository, job.pr_number,
                  " → ".join(state.get("trail", [])), state.get("comment_url"))
+    except Superseded as e:
+        log.info("작업 %s 멈춤: %s", job.id, e)
+        queue.mark_superseded(job, str(e))
     except Exception as e:  # 한 작업 실패로 워커가 죽지 않게
         log.warning("작업 %s 실패 (시도 %s/%s): %s", job.id, job.attempts, max_attempts, e)
         queue.mark_failed(job, f"{type(e).__name__}: {e}", max_attempts)
+    finally:
+        done.set()
+        beat.join(timeout=5)
 
 
 def drain(queue: JobQueue, graph, max_attempts: int, stop: threading.Event | None = None) -> int:

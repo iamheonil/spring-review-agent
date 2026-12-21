@@ -224,7 +224,7 @@ public class EvalService {
             String error = null;
             try {
                 pipeline.run(job, scm);
-                jobs.markDone(job.id());
+                jobs.markDone(job);
             } catch (RuntimeException e) {
                 error = e.toString();
                 jobs.markFailed(job, error, 1);

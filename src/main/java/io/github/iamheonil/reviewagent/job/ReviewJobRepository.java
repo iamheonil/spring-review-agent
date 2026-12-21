@@ -98,9 +98,35 @@ public class ReviewJobRepository {
         return updated == 1;
     }
 
-    public void markDone(long id) {
-        jdbc.sql("UPDATE review_job SET status = 'DONE', locked_at = NULL, last_error = NULL, updated_at = now(), finished_at = now() WHERE id = :id")
-                .param("id", id)
+    /*
+     * 아래 상태 바꾸기는 "지금 이 작업을 잡고 있는 워커"만 할 수 있다 (status = RUNNING, attempts 가 꺼낼 때 값 그대로).
+     * 오래 걸린 작업을 다른 워커가 다시 꺼냈으면 attempts 가 하나 올라가 있어서, 원래 워커의 늦은 결과는 반영되지 않는다.
+     */
+
+    /** 아직 일하는 중이라고 알린다. 워커가 1분마다 부른다. 이게 끊기고 10분이 지나야 다른 워커가 다시 꺼낸다. 잡고 있으면 true. */
+    public boolean touch(ReviewJob job) {
+        return jdbc.sql("UPDATE review_job SET locked_at = now() WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts")
+                .param("id", job.id()).param("attempts", job.attempts())
+                .update() == 1;
+    }
+
+    public void markDone(ReviewJob job) {
+        jdbc.sql("""
+                        UPDATE review_job SET status = 'DONE', locked_at = NULL, last_error = NULL, updated_at = now(), finished_at = now()
+                         WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
+                        """)
+                .param("id", job.id()).param("attempts", job.attempts())
+                .update();
+    }
+
+    /** 리뷰하는 사이 PR 에 새 커밋이 올라와서 그만둔다. 다시 시도하지 않는다. */
+    public void markSuperseded(ReviewJob job, String reason) {
+        jdbc.sql("""
+                        UPDATE review_job SET status = 'SUPERSEDED', locked_at = NULL, last_error = :reason,
+                               updated_at = now(), finished_at = now()
+                         WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
+                        """)
+                .param("reason", reason).param("id", job.id()).param("attempts", job.attempts())
                 .update();
     }
 
@@ -113,12 +139,13 @@ public class ReviewJobRepository {
                            SET status = :status, locked_at = NULL, last_error = :error,
                                finished_at = CASE WHEN :status = 'FAILED' THEN now() END,
                                next_run_at = now() + make_interval(secs => :backoff), updated_at = now()
-                         WHERE id = :id
+                         WHERE id = :id AND status = 'RUNNING' AND attempts = :attempts
                         """)
                 .param("status", retry ? "QUEUED" : "FAILED")
                 .param("error", error)
                 .param("backoff", backoffSeconds)
                 .param("id", job.id())
+                .param("attempts", job.attempts())
                 .update();
     }
 

@@ -69,4 +69,16 @@ class ReportFormatterTest {
                 .contains("테스트 실행 꺼짐")
                 .doesNotContain("가벼운 모델");
     }
+
+    @Test
+    void 너무_길어서_끝까지_못_본_곳은_사람이_보라고_적는다() {
+        String md = ReportFormatter.format(new ReportFormatter.Report("team", "abc1234",
+                        new DiffResult(List.of(), List.of()),
+                        new ImpactStep(ImpactResult.empty(), null),
+                        new JudgeResult(List.of(), List.of(), Map.of(), List.of("a/BigService.java L2000~3000")),
+                        new VerifiedFindings(List.of(), List.of()),
+                        new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "꺼짐"), null),
+                (rs, id) -> Optional.empty());
+        assertThat(md).contains("끝까지 점검하지 못한 곳이 있어요").contains("`a/BigService.java L2000~3000`");
+    }
 }

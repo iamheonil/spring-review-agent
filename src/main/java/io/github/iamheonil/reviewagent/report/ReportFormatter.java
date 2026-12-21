@@ -144,6 +144,11 @@ public final class ReportFormatter {
     }
 
     private static void footer(StringBuilder md, Report r) {
+        if (!r.judged().partialFiles().isEmpty()) {
+            md.append("> 너무 길어서 끝까지 점검하지 못한 곳이 있어요. 이 부분은 직접 봐 주세요: ")
+                    .append(r.judged().partialFiles().stream().map(p -> "`" + p + "`").collect(Collectors.joining(", ")))
+                    .append("\n\n");
+        }
         md.append("<sub>점검 파일 ").append(r.diff().files().size()).append("개");
         if (!r.diff().skippedFiles().isEmpty()) {
             md.append(" · 건너뜀 ").append(r.diff().skippedFiles().size()).append("개");

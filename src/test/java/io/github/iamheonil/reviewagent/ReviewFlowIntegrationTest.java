@@ -137,6 +137,7 @@ class ReviewFlowIntegrationTest {
         failureAnalyzer.calls.set(0);
         checker.rejectRules.clear();
         checker.asked.clear();
+        scm.latestHead = null;
         worker = new ReviewJobWorker(jobs, pipeline, properties);
     }
 
@@ -189,6 +190,24 @@ class ReviewFlowIntegrationTest {
         assertThat(testRunner.requested).isEmpty();
         assertThat(checker.asked).as("단서 없는 CTRL-001 은 재확인을 거친다").containsExactly("CTRL-001@33");
         assertThat(jdbc.sql("SELECT status FROM review_job").query(String.class).single()).isEqualTo("DONE");
+    }
+
+    @Test
+    void 초안_PR_은_건너뛰고_리뷰_준비_완료가_되면_리뷰한다() throws Exception {
+        for (String[] c : new String[][]{{"opened", "true", "$.ignored"}, {"ready_for_review", "false", "$.queued"}}) {
+            byte[] payload = """
+                    {"action":"%s","repository":{"full_name":"acme/shop"},
+                     "pull_request":{"number":15,"draft":%s,"head":{"sha":"5555555"}}}
+                    """.formatted(c[0], c[1]).getBytes(StandardCharsets.UTF_8);
+            mvc.perform(post("/webhooks/github")
+                            .header("X-GitHub-Event", "pull_request")
+                            .header("X-Hub-Signature-256", new WebhookSignatureVerifier("test-secret").signatureOf(payload))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isAccepted())
+                    .andExpect(jsonPath(c[2]).exists());
+        }
+        assertThat(jdbc.sql("SELECT count(*) FROM review_job").query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -289,8 +308,67 @@ class ReviewFlowIntegrationTest {
         assertThat(jobs.statusOf(job.id())).contains("QUEUED");
         assertThat(jobs.claimNext()).as("backoff 동안은 꺼내지 않는다").isEmpty();
 
-        jobs.markFailed(new ReviewJob(job.id(), job.repository(), job.prNumber(), job.headSha(), 2), "boom", 2);
+        jdbc.sql("UPDATE review_job SET next_run_at = now()").update();
+        ReviewJob again = jobs.claimNext().orElseThrow();
+        assertThat(again.attempts()).isEqualTo(2);
+        jobs.markFailed(again, "boom", 2);
         assertThat(jobs.statusOf(job.id())).contains("FAILED");
+    }
+
+    @Test
+    void 리뷰하는_사이_새_커밋이_올라오면_옛_결과로_코멘트를_덮어쓰지_않는다() {
+        jobs.enqueue(new NewReviewJob("acme/shop", 11, "aaaaaaa"));
+        scm.latestHead = "bbbbbbb";   // 웹훅이 오기 전에 이미 새 커밋이 올라와 있다
+
+        worker.poll();
+
+        assertThat(scm.comments).isEmpty();
+        assertThat(judge.calls.get()).as("옛 커밋은 판정도 하지 않는다").isZero();
+        assertThat(jobs.statusOf(firstJobId())).contains("SUPERSEDED");
+    }
+
+    @Test
+    void 판정까지_끝났어도_올리기_직전에_새_커밋이_보이면_올리지_않는다() {
+        jobs.enqueue(new NewReviewJob("acme/shop", 12, "aaaaaaa"));
+        ReviewJob job = jobs.claimNext().orElseThrow();
+        scm.latestHead = "aaaaaaa";
+        pipeline.judge(job, scm);
+        scm.latestHead = "ccccccc";   // 판정하는 동안 새 커밋이 올라왔다
+
+        worker.process(job);
+
+        assertThat(scm.comments).isEmpty();
+        assertThat(jobs.statusOf(job.id())).contains("SUPERSEDED");
+    }
+
+    @Test
+    void 오래_걸려_다른_워커가_다시_꺼낸_작업은_늦게_끝난_쪽이_상태를_바꾸지_못한다() {
+        jobs.enqueue(new NewReviewJob("acme/shop", 13, "3333333"));
+        ReviewJob first = jobs.claimNext().orElseThrow();
+        assertThat(jobs.touch(first)).isTrue();
+
+        jdbc.sql("UPDATE review_job SET locked_at = now() - interval '11 minutes'").update();   // heartbeat 가 끊긴 채 10분 지남
+        ReviewJob second = jobs.claimNext().orElseThrow();
+        assertThat(second.attempts()).as("멈춘 작업은 다시 꺼낸다").isEqualTo(2);
+
+        assertThat(jobs.touch(first)).isFalse();
+        jobs.markFailed(first, "늦게 온 실패", 1);
+        assertThat(jobs.statusOf(first.id())).as("늦게 끝난 쪽은 무시").contains("RUNNING");
+        jobs.markDone(second);
+        assertThat(jobs.statusOf(first.id())).contains("DONE");
+    }
+
+    @Test
+    void heartbeat_를_남기면_10분이_지나도_다시_꺼내지_않는다() {
+        jobs.enqueue(new NewReviewJob("acme/shop", 14, "4444444"));
+        ReviewJob job = jobs.claimNext().orElseThrow();
+        jdbc.sql("UPDATE review_job SET locked_at = now() - interval '11 minutes'").update();
+        jobs.touch(job);
+        assertThat(jobs.claimNext()).isEmpty();
+    }
+
+    private long firstJobId() {
+        return jdbc.sql("SELECT min(id) FROM review_job").query(Long.class).single();
     }
 
     @Test

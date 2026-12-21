@@ -117,6 +117,7 @@ public class ReviewPipeline {
 
     /** FETCH_DIFF: 바뀐 파일을 받아 줄 번호·계층을 붙인다. 어떤 모델로 돌렸는지도 이때 남긴다. */
     public DiffResult diff(ReviewJob job, ScmClient scm) {
+        ensureLatest(job, scm);
         AiSettings ai = aiSettings.current();
         jobs.recordModel(job.id(), ai.provider().name(), ai.routingEnabled() ? ai.lightModel() + " / " + ai.heavyModel() : ai.activeModel());
         return loadDiff(job, scm);
@@ -237,6 +238,7 @@ public class ReviewPipeline {
                 ? analyzeFailure(job, scm, failureAttempt) : null;
 
         PublishResult published = steps.run(job.id(), "PUBLISH", PublishResult.class, () -> {
+            ensureLatest(job, scm);   // 리뷰하는 데 수십 분 걸릴 수 있어서, 올리기 직전에 한 번 더 본다
             String body = ReportFormatter.format(new ReportFormatter.Report(ruleset, job.headSha(), diff, impact, judged,
                     verified, tests, failure), rules::find);
             String url = scm.upsertComment(job.repository(), job.prNumber(), ReportFormatter.MARKER, body);
@@ -255,6 +257,18 @@ public class ReviewPipeline {
 
         deleteQuietly(workspace(job));
         return published;
+    }
+
+    /**
+     * 리뷰하는 사이 PR 에 새 커밋이 올라왔으면 멈춘다. 그대로 두면 옛 커밋의 결과가 새 커밋의 리뷰 코멘트를 덮어쓴다.
+     * 새 커밋은 웹훅으로 따로 들어온 작업이 리뷰한다.
+     */
+    private void ensureLatest(ReviewJob job, ScmClient scm) {
+        scm.latestHeadSha(job.repository(), job.prNumber())
+                .filter(latest -> !latest.equalsIgnoreCase(job.headSha()))
+                .ifPresent(latest -> {
+                    throw new SupersededException(job.headSha(), latest);
+                });
     }
 
     private Path workspace(ReviewJob job) {
@@ -317,6 +331,7 @@ public class ReviewPipeline {
     private JudgeResult judgeAll(ReviewJob job, DiffResult diff, RetrievedRules retrieved) {
         List<Finding> findings = new ArrayList<>();
         List<String> failed = new ArrayList<>();
+        List<String> partial = new ArrayList<>();
         Map<String, String> routes = new LinkedHashMap<>();
         for (FileDiff file : diff.files()) {
             if (file.layer() == Layer.TEST) {
@@ -324,6 +339,10 @@ public class ReviewPipeline {
             }
             ModelRouter.Route route = router.routeFor(file);
             routes.put(file.path(), route.tier().name());
+            var unseen = LlmStandardsJudge.unreviewedAddedLines(file);
+            if (!unseen.isEmpty()) {
+                partial.add(file.path() + " L" + unseen.first() + "~" + unseen.last());
+            }
             try {
                 findings.addAll(judge.judge(file, retrieved.byPath().getOrDefault(file.path(), List.of()), route.model()));
             } catch (RuntimeException e) {
@@ -335,7 +354,7 @@ public class ReviewPipeline {
         if (!routes.isEmpty() && failed.size() == routes.size()) {
             throw new IllegalStateException("모든 파일 판정 실패 (모델 연결 확인 필요)");
         }
-        return new JudgeResult(findings, failed, routes);
+        return new JudgeResult(findings, failed, routes, partial);
     }
 
     /**
@@ -417,7 +436,7 @@ public class ReviewPipeline {
     }
 
     private DiffResult fetchDiff(ScmClient scm, ReviewJob job) {
-        List<FileDiff> all = UnifiedDiffParser.parse(scm.fetchDiff(job.repository(), job.prNumber()));
+        List<FileDiff> all = UnifiedDiffParser.parse(scm.fetchDiff(job.repository(), job.prNumber(), job.headSha()));
         List<FileDiff> reviewable = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         for (FileDiff file : all) {

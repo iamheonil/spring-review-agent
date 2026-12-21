@@ -62,12 +62,31 @@ class JobQueue:
             ).fetchone()
             return Job(*row) if row else None
 
-    def mark_done(self, job_id: int) -> None:
+    # 아래 상태 바꾸기는 지금 이 작업을 잡고 있는 워커만 한다 (RUNNING 이고 attempts 가 꺼낼 때 값 그대로).
+    # 오래 걸린 작업을 다른 워커가 다시 꺼냈으면 attempts 가 올라가 있어서 늦게 끝난 쪽의 결과는 반영되지 않는다.
+    _MINE = "id = %s AND status = 'RUNNING' AND attempts = %s"
+
+    def touch(self, job: Job) -> bool:
+        """아직 일하는 중이라고 알린다 (1분마다). 이게 끊기고 10분이 지나야 다른 워커가 다시 꺼낸다."""
+        with self.pool.connection() as conn:
+            cur = conn.execute(f"UPDATE review_job SET locked_at = now() WHERE {self._MINE}", (job.id, job.attempts))
+            return cur.rowcount == 1
+
+    def mark_done(self, job: Job) -> None:
         with self.pool.connection() as conn:
             conn.execute(
                 "UPDATE review_job SET status = 'DONE', locked_at = NULL, last_error = NULL,"
-                " updated_at = now(), finished_at = now() WHERE id = %s",
-                (job_id,),
+                f" updated_at = now(), finished_at = now() WHERE {self._MINE}",
+                (job.id, job.attempts),
+            )
+
+    def mark_superseded(self, job: Job, reason: str) -> None:
+        """리뷰하는 사이 PR 에 새 커밋이 올라와서 그만둔다. 다시 시도하지 않는다."""
+        with self.pool.connection() as conn:
+            conn.execute(
+                "UPDATE review_job SET status = 'SUPERSEDED', locked_at = NULL, last_error = %s,"
+                f" updated_at = now(), finished_at = now() WHERE {self._MINE}",
+                (reason[:4000], job.id, job.attempts),
             )
 
     def mark_failed(self, job: Job, error: str, max_attempts: int) -> None:
@@ -81,7 +100,7 @@ class JobQueue:
                    SET status = %s, locked_at = NULL, last_error = %s,
                        finished_at = CASE WHEN %s = 'FAILED' THEN now() END,
                        next_run_at = now() + make_interval(secs => %s), updated_at = now()
-                 WHERE id = %s
+                 WHERE id = %s AND status = 'RUNNING' AND attempts = %s
                 """,
-                (status, error[:4000], status, backoff, job.id),
+                (status, error[:4000], status, backoff, job.id, job.attempts),
             )

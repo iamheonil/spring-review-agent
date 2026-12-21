@@ -36,7 +36,7 @@ public class LocalScmClient implements ScmClient {
     }
 
     @Override
-    public String fetchDiff(String repository, int prNumber) {
+    public String fetchDiff(String repository, int prNumber, String headSha) {
         try {
             return Files.readString(caseOf(prNumber).dir().resolve("change.diff"), StandardCharsets.UTF_8);
         } catch (IOException e) {

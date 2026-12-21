@@ -150,6 +150,9 @@ public class ToolApiController {
         }
         try {
             return ResponseEntity.ok(action.apply(pipeline, job));
+        } catch (io.github.iamheonil.reviewagent.review.SupersededException e) {
+            // 새 커밋이 올라와서 이 작업은 그만둔다. 워커는 실패가 아니라 "대체됨"으로 끝낸다
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage(), "superseded", true));
         } catch (IllegalArgumentException | IllegalStateException e) {
             // 순서가 틀린 호출(테스트가 통과했는데 원인 분석 요청 등)이나 모든 파일 판정 실패. 워커는 작업 실패로 보고 나중에 다시 한다
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));

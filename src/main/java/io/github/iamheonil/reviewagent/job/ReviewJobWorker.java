@@ -1,9 +1,16 @@
 package io.github.iamheonil.reviewagent.job;
 
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.Optional;
 
 import io.github.iamheonil.reviewagent.ReviewProperties;
 import io.github.iamheonil.reviewagent.review.ReviewPipeline;
+import io.github.iamheonil.reviewagent.review.SupersededException;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -48,13 +55,41 @@ public class ReviewJobWorker {
         log.info("서버 종료: 하던 리뷰까지만 끝내고 새 작업은 꺼내지 않습니다");
     }
 
-    void process(ReviewJob job) {
+    /** 작업 하나를 도는 동안 1분마다 "아직 일하는 중"을 남긴다. 로컬 모델은 파일당 1~2분이라 리뷰가 10분을 쉽게 넘긴다. */
+    static final Duration HEARTBEAT = Duration.ofMinutes(1);
+
+    private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "review-job-heartbeat");
+        t.setDaemon(true);
+        return t;
+    });
+
+    public void process(ReviewJob job) {
+        ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {
+            try {
+                if (!jobs.touch(job)) {
+                    log.warn("작업 {} 을 더 이상 잡고 있지 않습니다 (다른 워커가 다시 꺼냄). 결과는 반영되지 않습니다", job.id());
+                }
+            } catch (RuntimeException e) {
+                log.debug("작업 {} heartbeat 실패", job.id(), e);
+            }
+        }, HEARTBEAT.toMillis(), HEARTBEAT.toMillis(), TimeUnit.MILLISECONDS);
         try {
             pipeline.run(job);
-            jobs.markDone(job.id());
+            jobs.markDone(job);
+        } catch (SupersededException e) {
+            log.info("작업 {} 멈춤: {}", job.id(), e.getMessage());
+            jobs.markSuperseded(job, e.getMessage());
         } catch (RuntimeException e) {
             log.warn("작업 {} 실패 (시도 {}/{}): {}", job.id(), job.attempts(), properties.maxAttempts(), e.toString());
             jobs.markFailed(job, e.toString(), properties.maxAttempts());
+        } finally {
+            beat.cancel(false);
         }
+    }
+
+    @PreDestroy
+    void shutdownHeartbeat() {
+        heartbeat.shutdownNow();
     }
 }

@@ -76,6 +76,7 @@ export default function ReviewsPage() {
             <option value="RUNNING">진행 중</option>
             <option value="DONE">완료</option>
             <option value="FAILED">실패</option>
+            <option value="SUPERSEDED">새 커밋으로 대체</option>
           </select>
           <input style={{ maxWidth: 260 }} placeholder="저장소 검색" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} />
           <span className="spacer" />

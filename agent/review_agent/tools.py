@@ -24,6 +24,10 @@ class ToolError(RuntimeError):
     pass
 
 
+class Superseded(ToolError):
+    """리뷰하는 사이 PR 에 새 커밋이 올라왔다. 실패가 아니라 이 작업은 여기서 그만둔다 (새 커밋은 따로 리뷰됨)."""
+
+
 class SpringTools:
     def __init__(self, base_url: str, token: str, timeout: float, transport: httpx.BaseTransport | None = None):
         self.client = httpx.Client(
@@ -35,6 +39,8 @@ class SpringTools:
 
     def _post(self, job_id: int, step: str, **params: Any) -> dict[str, Any]:
         res = self.client.post(f"/{job_id}/{step}", params=params or None)
+        if res.status_code == 409 and _is_superseded(res):
+            raise Superseded(res.json().get("error", "새 커밋으로 대체됨"))
         if res.status_code >= 400:
             raise ToolError(f"{step} 실패 ({res.status_code}): {res.text[:500]}")
         return res.json()
@@ -62,3 +68,10 @@ class SpringTools:
 
     def publish(self, job_id: int, failure_attempt: int) -> dict[str, Any]:
         return self._post(job_id, "publish", failureAttempt=failure_attempt)
+
+
+def _is_superseded(res: httpx.Response) -> bool:
+    try:
+        return bool(res.json().get("superseded"))
+    except ValueError:
+        return False

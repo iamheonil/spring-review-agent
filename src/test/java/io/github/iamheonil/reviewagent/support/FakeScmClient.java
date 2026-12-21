@@ -81,8 +81,16 @@ public class FakeScmClient implements ScmClient {
         }
     }
 
+    /** 리뷰 중에 올라온 새 커밋을 흉내 낸다. null 이면 확인하지 않는다 */
+    public volatile String latestHead;
+
     @Override
-    public String fetchDiff(String repository, int prNumber) {
+    public java.util.Optional<String> latestHeadSha(String repository, int prNumber) {
+        return java.util.Optional.ofNullable(latestHead);
+    }
+
+    @Override
+    public String fetchDiff(String repository, int prNumber, String headSha) {
         return diff;
     }
 

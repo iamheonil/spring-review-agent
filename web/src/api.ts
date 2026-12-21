@@ -43,7 +43,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 
 // ---- 응답 타입 ----
 
-export type JobStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED'
+export type JobStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED' | 'SUPERSEDED'
 
 export interface JobRow {
   id: number
@@ -319,6 +319,7 @@ export const STATUS_LABEL: Record<string, string> = {
   RUNNING: '진행 중',
   DONE: '완료',
   FAILED: '실패',
+  SUPERSEDED: '새 커밋으로 대체',
 }
 
 export const PROVIDER_LABEL: Record<string, string> = {

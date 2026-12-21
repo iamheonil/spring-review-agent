@@ -2,7 +2,7 @@
 import httpx
 import pytest
 
-from review_agent.tools import SpringTools, ToolError
+from review_agent.tools import SpringTools, Superseded, ToolError
 
 
 def make(handler):
@@ -31,3 +31,9 @@ def test_오류면_ToolError():
     tools = make(lambda req: httpx.Response(409, json={"error": "테스트가 실패하지 않아"}))
     with pytest.raises(ToolError, match="409"):
         tools.failure_analysis(7, 1)
+
+
+def test_새_커밋으로_대체됐으면_Superseded():
+    tools = make(lambda req: httpx.Response(409, json={"error": "새 커밋으로 대체됨: abc1234 → def5678", "superseded": True}))
+    with pytest.raises(Superseded, match="def5678"):
+        tools.diff(7)

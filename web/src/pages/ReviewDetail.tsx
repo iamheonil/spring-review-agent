@@ -69,7 +69,8 @@ export default function ReviewDetailPage() {
         </div>
       </div>
 
-      {job.lastError && job.status !== 'DONE' && <div className="alert error"><b>마지막 오류</b> ({job.attempts}회 시도): {job.lastError}</div>}
+      {job.status === 'SUPERSEDED' && <div className="alert"><b>리뷰하는 사이 새 커밋이 올라와서 멈췄어요.</b> 새 커밋은 따로 리뷰됩니다. {job.lastError}</div>}
+      {job.lastError && job.status !== 'DONE' && job.status !== 'SUPERSEDED' && <div className="alert error"><b>마지막 오류</b> ({job.attempts}회 시도): {job.lastError}</div>}
 
       <div className="card">
         <h3>진행 단계</h3>

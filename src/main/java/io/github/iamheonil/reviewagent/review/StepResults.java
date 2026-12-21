@@ -25,7 +25,17 @@ public final class StepResults {
     }
 
     /** routes: 파일 경로 → 판정에 쓴 모델 등급 (DEFAULT, LIGHT, HEAVY) */
-    public record JudgeResult(List<Finding> findings, List<String> failedFiles, Map<String, String> routes) {
+    /**
+     * @param partialFiles 너무 길어서 끝까지 못 본 파일과 못 본 줄 ("a/Big.java L2001~2400"). 예전에 저장된 결과에는 없을 수 있다(null)
+     */
+    public record JudgeResult(List<Finding> findings, List<String> failedFiles, Map<String, String> routes, List<String> partialFiles) {
+        public JudgeResult(List<Finding> findings, List<String> failedFiles, Map<String, String> routes) {
+            this(findings, failedFiles, routes, List.of());
+        }
+
+        public List<String> partialFiles() {
+            return partialFiles == null ? List.of() : partialFiles;
+        }
     }
 
     /** dropped: 근거 규칙이 검색 결과에 없거나, 바뀌지 않은 줄을 짚은 지적. 리포트에 개수만 보여 준다. */

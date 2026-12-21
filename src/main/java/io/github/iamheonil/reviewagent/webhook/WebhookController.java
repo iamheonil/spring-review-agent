@@ -26,7 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class WebhookController {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookController.class);
-    private static final Set<String> REVIEW_ACTIONS = Set.of("opened", "synchronize", "synchronized", "reopened");
+    /** n8n 워크플로(LangGraph 모드 입구)와 같은 기준. 초안 PR 은 "리뷰 준비 완료"로 바뀔 때(ready_for_review) 리뷰한다. */
+    private static final Set<String> REVIEW_ACTIONS = Set.of("opened", "synchronize", "synchronized", "reopened", "ready_for_review");
 
     private final WebhookSignatureVerifier verifier;
     private final ReviewJobRepository jobs;
@@ -65,6 +66,10 @@ public class WebhookController {
         String action = root.path("action").asString();
         if (!REVIEW_ACTIONS.contains(action)) {
             return ResponseEntity.accepted().body(Map.of("ignored", "action " + action));
+        }
+
+        if (root.path("pull_request").path("draft").asBoolean(false)) {
+            return ResponseEntity.accepted().body(Map.of("ignored", "draft"));
         }
 
         NewReviewJob job = new NewReviewJob(
