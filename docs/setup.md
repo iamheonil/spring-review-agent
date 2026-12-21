@@ -95,7 +95,10 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 - `./gradlew test --tests '*EvalRunnerIntegrationTest' -Deval.real-tests=true` 는 샘플 앱의 테스트를 Gradle 로 실제 실행합니다.
 - 로그인 제한: 5번 틀리면 맞는 비밀번호도 429, 시간이 지나면 풀림, 성공하면 다시 셈 (`LoginThrottleTest`, `WebApiIntegrationTest`).
 - Slack 명령: Slack 문서 예시 값으로 서명 확인, 5분 넘은 요청·원문 바뀐 요청 거절, PR 표기 여러 모양 읽기, 허용 안 된 저장소는 큐에 안 넣기 (`SlackSignatureVerifierTest`, `PrReferenceTest`, `WebApiIntegrationTest`).
-- 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지 (`LlmStandardsJudgeTest`).
+- 판정 응답: 앞뒤에 설명이 붙은 JSON 도 읽는지, 형식이 틀리면 형식을 다시 알려 주고 한 번 더 묻는지, 긴 파일을 겹치게 나눠 묻는지, 코드를 구역 안에 넣는지 (`LlmStandardsJudgeTest`).
+- 새 커밋·긴 리뷰: 리뷰하는 사이 새 커밋이 오면 코멘트를 안 올리고 `SUPERSEDED`, heartbeat 가 있으면 10분이 지나도 다시 안 꺼내는지, 다른 워커가 다시 꺼낸 작업은 늦게 끝난 쪽이 상태를 못 바꾸는지 (`ReviewFlowIntegrationTest`, 파이썬 `test_job_queue.py`·`test_worker.py`).
+- GitHub 연동: 커밋 기준으로 diff 를 받는지, 너무 큰 diff 는 파일별 patch 로 다시 만드는지, 코멘트가 100개 넘어도 예전 리뷰 코멘트를 찾는지 (`GitHubScmClientTest`, 가짜 서버).
+- 규칙 후보: 단서가 보이는 규칙은 검색에 안 걸려도 넣는지, 긴 변경은 조각마다 검색하는지 (`RuleRetrieverTest`).
 - 키 한도: 모든 키가 분당 한도면 풀릴 때까지 기다렸다 다시 보내는지, 정해진 횟수 뒤 포기하는지 (`KeyPoolTest`, 실제로 기다리지 않게 바꿔 끼움).
 - 측정 채점: 놓친 이유를 검색 안 됨 / AI 안 짚음 / 판정 실패로 나누는지 (`MissReasonTest`).
 - 측정 케이스 묶음(`CaseSetsTest`): 다섯 묶음 모두 정답 줄이 실제로 추가된 줄에 있는지, 파일 수가 상한(30개) 안인지 (모델 없이).
