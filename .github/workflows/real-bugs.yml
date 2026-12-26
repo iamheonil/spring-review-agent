@@ -25,6 +25,10 @@ on:
         description: 버그 점검 단계를 켤지
         type: boolean
         default: true
+      focus:
+        description: 버그가 난 파일만 보여 주기 (빨리 잴 때만. 최종 측정은 전체로)
+        type: boolean
+        default: false
       only:
         description: 특정 케이스만 (쉼표로 구분, 비우면 전부)
         default: ''
@@ -92,9 +96,10 @@ jobs:
           SPLIT: ${{ inputs.split }}
           KIND: ${{ inputs.kind }}
           ONLY: ${{ inputs.only }}
+          FOCUS: ${{ inputs.focus && '--focus' || '' }}
           SHARD: ${{ matrix.shard }}/${{ inputs.shards }}
         run: |
-          python3 samples/tools/fetch_real_bugs.py --split "$SPLIT" --kind "$KIND" --only "$ONLY" --shard "$SHARD"
+          python3 samples/tools/fetch_real_bugs.py --split "$SPLIT" --kind "$KIND" --only "$ONLY" --shard "$SHARD" $FOCUS
           echo "EVAL_CASES_DIR=build/real-bugs/$SPLIT-$KIND" >> "$GITHUB_ENV"
       - name: 모델 받기
         run: |
@@ -119,4 +124,5 @@ jobs:
           sed 's/^/FINDINGS /' eval-results/*.jsonl || true
           grep -cE 'truncated = 1|truncating' ollama.log || true
           grep -E 'truncated = 1|truncating' ollama.log | head -5 || true
+          grep -aE ' eval time|n_decoded' ollama.log | tail -200 | cut -c1-200 || true
           free -g; df -h / | tail -1

@@ -66,7 +66,7 @@ public class LlmBugReviewer implements BugReviewer {
         List<Finding> out = new ArrayList<>();
         for (FileDiff part : LlmStandardsJudge.windows(view.file())) {
             BeanOutputConverter<Output> converter = new BeanOutputConverter<>(Output.class);
-            String prompt = code(view, part) + "\n" + converter.getFormat();
+            String prompt = code(view, part) + "\ntrigger, result, fix 는 한국어로 쓴다.\n" + converter.getFormat();
             Output output = ask(FIND, prompt, converter, model, view.file().path());
             if (output == null || output.findings() == null) {
                 continue;

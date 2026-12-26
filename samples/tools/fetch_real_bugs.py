@@ -37,12 +37,13 @@ def fetch(clones, repo, sha):
     return repo_dir
 
 
-def write_case(case, kind, clones, out):
+def write_case(case, kind, clones, out, focus):
     sha = case["commit"] if kind == "bug" else case["fix"]
     repo_dir = fetch(clones, case["repo"], sha)
     target = out / case["id"]
     target.mkdir(parents=True)
-    (target / "change.diff").write_bytes(git(repo_dir, "diff", "--no-renames", f"{sha}^", sha, binary=True))
+    (target / "change.diff").write_bytes(git(repo_dir, "diff", "--no-renames", f"{sha}^", sha,
+                                             *(["--", case["answer"][0]["path"]] if focus else []), binary=True))
     answer = case["answer"] if kind == "bug" else []
     (target / "expected.json").write_text(json.dumps({
         "title": case["bug"] if kind == "bug" else "고친 커밋: " + case["bug"],
@@ -62,6 +63,7 @@ def main():
     p.add_argument("--kind", choices=["bug", "fixed"], default="bug")
     p.add_argument("--only", default="", help="쉼표로 나눈 케이스 id")
     p.add_argument("--shard", default="1/1", help="나눠 돌릴 때 몇 번째/전체")
+    p.add_argument("--focus", action="store_true", help="버그가 난 파일만 보여 준다 (고치는 동안 빨리 재려고. 최종 측정에는 쓰지 않는다)")
     p.add_argument("--out", type=Path, default=Path("build/real-bugs"))
     a = p.parse_args()
     cases = json.loads((ROOT / "real-bugs/cases.json").read_text(encoding="utf-8"))
@@ -74,7 +76,7 @@ def main():
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     for c in cases:
-        write_case(c, a.kind, a.out / "clones", target)
+        write_case(c, a.kind, a.out / "clones", target, a.focus)
         print(c["id"], c["repo"], flush=True)
     print(f"{len(cases)}개 → {target}")
 

@@ -52,6 +52,11 @@ public class ChatModelRegistry {
      * 규칙과 400줄짜리 코드를 함께 보내면 앞부분이 오류 없이 잘린 채 판정된다 (https://docs.ollama.com/context-length)
      */
     static final int OLLAMA_CONTEXT = 16384;
+    /**
+     * 답 길이 상한(토큰). 생각을 길게 하는 모델은 가끔 끝내지 못하고 계속 쓴다. 상한이 없으면
+     * GPU 없는 서버에서 파일 하나에 20분 넘게 멈춰 있었다 (2026-12-26 gpt-oss:20b)
+     */
+    static final int OLLAMA_MAX_ANSWER = 6000;
 
     private static ClientHttpRequestFactory ollamaRequestFactory(boolean ping) {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -132,7 +137,7 @@ public class ChatModelRegistry {
                             .restClientBuilder(RestClient.builder().requestFactory(ollamaRequestFactory(ping)))
                             .build())
                     .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0)
-                            .numCtx(OLLAMA_CONTEXT).build())
+                            .numCtx(OLLAMA_CONTEXT).numPredict(OLLAMA_MAX_ANSWER).build())
                     // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
                     .modelManagementOptions(ModelManagementOptions.builder()
                             .pullModelStrategy(PullModelStrategy.WHEN_MISSING).timeout(Duration.ofMinutes(30)).build())
