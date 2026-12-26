@@ -406,23 +406,6 @@
     ]
   },
   {
-    "id": "hertzbeat-05",
-    "split": "tune",
-    "repo": "apache/hertzbeat",
-    "commit": "2130be74e3e996b9dd8c131319a7b0290e883916",
-    "fix": "47e632a0889edae2ada7a893c31fcc724f7636e3",
-    "needs": "file",
-    "bug": "Byte 타입인 tag.getType() 이 null 이면 언박싱 NPE",
-    "answer": [
-      {
-        "path": "manager/src/main/java/org/dromara/hertzbeat/manager/service/impl/TagServiceImpl.java",
-        "lines": [
-          "List<Tag> tags = monitor.getTags().stream().filter(tag -> tag.getType() == (byte) 0).collect(Collectors.toList());"
-        ]
-      }
-    ]
-  },
-  {
     "id": "hertzbeat-06",
     "split": "tune",
     "repo": "apache/hertzbeat",
@@ -603,23 +586,6 @@
         "path": "application/src/main/java/run/halo/app/core/extension/service/impl/PluginServiceImpl.java",
         "lines": [
           ".map(pluginWrapper -> pluginWrapper.getDescriptor().getVersion())"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "dolphinscheduler-01",
-    "split": "holdout",
-    "repo": "apache/dolphinscheduler",
-    "commit": "fd59f0bb326899f7298a33b01e271070ceba112c",
-    "fix": "2e441b23908a22fb3e5ad4f42021e25a109bf652",
-    "needs": "file",
-    "bug": "Integer 를 != 로 비교해서 127 을 넘는 사용자는 본인도 권한 오류",
-    "answer": [
-      {
-        "path": "dolphinscheduler-api/src/main/java/org/apache/dolphinscheduler/api/service/impl/AccessTokenServiceImpl.java",
-        "lines": [
-          "if (loginUser.getUserType().equals(UserType.GENERAL_USER) && loginUser.getId() != userId) {"
         ]
       }
     ]
