@@ -47,6 +47,12 @@ public class ChatModelRegistry {
      */
     static final Duration OLLAMA_TIMEOUT = Duration.ofMinutes(15);
 
+    /**
+     * Ollama 에 한 번에 넣을 수 있는 길이(토큰). 따로 정하지 않으면 그래픽 메모리 24GB 미만에서는 4,096 이라,
+     * 규칙과 400줄짜리 코드를 함께 보내면 앞부분이 오류 없이 잘린 채 판정된다 (https://docs.ollama.com/context-length)
+     */
+    static final int OLLAMA_CONTEXT = 16384;
+
     private static ClientHttpRequestFactory ollamaRequestFactory(boolean ping) {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
@@ -125,7 +131,8 @@ public class ChatModelRegistry {
                     .ollamaApi(OllamaApi.builder().baseUrl(s.ollamaUrl())
                             .restClientBuilder(RestClient.builder().requestFactory(ollamaRequestFactory(ping)))
                             .build())
-                    .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0).build())
+                    .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0)
+                            .numCtx(OLLAMA_CONTEXT).build())
                     // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
                     .modelManagementOptions(ModelManagementOptions.builder()
                             .pullModelStrategy(PullModelStrategy.WHEN_MISSING).timeout(Duration.ofMinutes(30)).build())

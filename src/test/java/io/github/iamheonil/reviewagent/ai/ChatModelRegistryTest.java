@@ -87,6 +87,8 @@ class ChatModelRegistryTest {
         var model = ChatModelRegistry.build(settings(AiProvider.OLLAMA, baseUrl()));
         String answer = ChatClient.builder(model).build().prompt().user("hi").call().content();
         assertThat(answer).isEqualTo("OK");
+        assertThat(requests).filteredOn(r -> r.path().equals("/api/chat")).singleElement().satisfies(r ->
+                assertThat(r.body()).as("안 보내면 4,096 토큰에서 앞부분이 잘린다").contains("\"num_ctx\":16384"));
     }
 
     @Test
