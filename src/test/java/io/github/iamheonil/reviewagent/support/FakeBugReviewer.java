@@ -2,6 +2,7 @@ package io.github.iamheonil.reviewagent.support;
 
 import java.util.List;
 
+import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.review.BugReviewer;
 import io.github.iamheonil.reviewagent.review.CodeView;
 import io.github.iamheonil.reviewagent.review.Finding;
@@ -10,8 +11,8 @@ import io.github.iamheonil.reviewagent.review.Finding;
 public class FakeBugReviewer implements BugReviewer {
 
     @Override
-    public List<Finding> find(CodeView view, String model) {
-        return view.file().lines().stream()
+    public List<Finding> find(CodeView view, FileDiff part, String model) {
+        return part.lines().stream()
                 .filter(l -> l.added() && l.content().contains("BUG:"))
                 .map(l -> new Finding(BUG, view.file().path(), l.lineNumber(), l.content().trim(), "고치기"))
                 .toList();
@@ -19,6 +20,9 @@ public class FakeBugReviewer implements BugReviewer {
 
     @Override
     public boolean confirm(CodeView view, Finding finding, String model) {
+        if (finding.message().contains("BUG:재확인 실패")) {
+            throw new IllegalStateException("빈 답");
+        }
         return !finding.message().contains("BUG:아님");
     }
 }

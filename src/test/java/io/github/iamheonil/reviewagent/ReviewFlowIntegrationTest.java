@@ -220,8 +220,9 @@ class ReviewFlowIntegrationTest {
 
     @Test
     void 버그_점검은_다시_확인된_것만_코멘트에_남기고_결과를_저장한다() {
-        scm.diff = caseDiff("10-discount-bug").replace("@@ -13,7 +13,7 @@", "@@ -13,7 +13,8 @@")
+        scm.diff = caseDiff("10-discount-bug").replace("@@ -13,7 +13,7 @@", "@@ -13,7 +13,9 @@")
                 .replace("+            return base * 15 / 100;", """
+                        +            // BUG:재확인 실패
                         +            // BUG:아님
                         +            return base * 15 / 100; // BUG:할인율이 다름""".strip());
         jobs.enqueue(new NewReviewJob("acme/shop", 31, "3131313"));
@@ -229,7 +230,7 @@ class ReviewFlowIntegrationTest {
         pipeline.run(jobs.claimNext().orElseThrow());
 
         assertThat(scm.comments.getFirst()).contains("버그 의심 **1건**").contains("BUG:할인율이 다름").doesNotContain("BUG:아님");
-        assertThat(jdbc.sql("SELECT jsonb_array_length(output -> 'dropped') FROM review_step WHERE step = 'BUGS'").query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT jsonb_array_length(output -> 'dropped') FROM review_step WHERE step = 'BUGS'").query(Long.class).single()).isEqualTo(2);
     }
 
     @Test

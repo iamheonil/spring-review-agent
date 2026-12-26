@@ -213,22 +213,40 @@ public class ReviewPipeline {
             if (file.layer() == Layer.TEST) {
                 continue;
             }
-            try {
-                String source = readSource(workspace, file.path());
-                CodeView view = CodeView.of(file, source, removed.getOrDefault(file.path(), List.of()),
-                        related.of(source, file.addedLineNumbers()));
-                Set<Integer> seen = new HashSet<>();
-                for (Finding f : bugReviewer.find(view, model)) {
-                    boolean ok = file.addedLineNumbers().contains(f.line()) && seen.add(f.line())
-                            && bugReviewer.confirm(view, f, model);
+            String source = readSource(workspace, file.path());
+            CodeView view = CodeView.of(file, source, removed.getOrDefault(file.path(), List.of()),
+                    related.of(source, file.addedLineNumbers()));
+            Set<Integer> keptLines = new HashSet<>();
+            for (FileDiff part : view.parts()) {
+                List<Finding> found;
+                try {
+                    found = bugReviewer.find(view, part, model);
+                } catch (RuntimeException e) {
+                    log.warn("작업 {} 파일 {} 버그 점검 실패: {}", job.id(), file.path(), e.toString());
+                    failed.add(file.path());
+                    continue;
+                }
+                for (Finding f : found) {
+                    boolean ok = file.addedLineNumbers().contains(f.line()) && !keptLines.contains(f.line())
+                            && confirmed(view, f, model);
+                    if (ok) {
+                        keptLines.add(f.line());
+                    }
                     (ok ? kept : dropped).add(f);
                 }
-            } catch (RuntimeException e) {
-                log.warn("작업 {} 파일 {} 버그 점검 실패: {}", job.id(), file.path(), e.toString());
-                failed.add(file.path());
             }
         }
-        return new BugsResult(kept, dropped, failed);
+        return new BugsResult(kept, dropped, failed.stream().distinct().toList());
+    }
+
+    /** 다시 묻다가 실패해도 그 지적만 뺀다. 같은 파일에서 찾은 나머지까지 버리지 않는다. */
+    private boolean confirmed(CodeView view, Finding f, String model) {
+        try {
+            return bugReviewer.confirm(view, f, model);
+        } catch (RuntimeException e) {
+            log.warn("버그 재확인 실패로 제외 {}:{}: {}", f.path(), f.line(), e.toString());
+            return false;
+        }
     }
 
     private static String readSource(Path workspace, String path) {

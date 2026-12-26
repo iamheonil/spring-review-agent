@@ -6,6 +6,9 @@ import java.util.Deque;
 import java.util.List;
 
 import io.github.iamheonil.reviewagent.ai.ChatModelRegistry;
+import io.github.iamheonil.reviewagent.diff.DiffLine;
+import io.github.iamheonil.reviewagent.diff.FileDiff;
+import io.github.iamheonil.reviewagent.diff.Layer;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -19,6 +22,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class LlmBugReviewerTest {
+
+    static final CodeView VIEW = CodeViewTest.view(CodeViewTest.SOURCE);
 
     final List<String> prompts = new ArrayList<>();
     final Deque<String> answers = new ArrayDeque<>();
@@ -42,7 +47,7 @@ class LlmBugReviewerTest {
                   {"line":17,"evidence":"x","trigger":"","result":"좋지 않다","fix":"-"}]}
                 """);
 
-        List<Finding> found = reviewer().find(CodeViewTest.view(CodeViewTest.SOURCE), null);
+        List<Finding> found = reviewer().find(VIEW, VIEW.file(), null);
 
         assertThat(found).containsExactly(new Finding("BUG", "src/main/java/a/Page.java", 17,
                 "page 는 있고 size 가 null → size 가 null 로 남는다", "size 를 검사"));
@@ -50,15 +55,32 @@ class LlmBugReviewerTest {
     }
 
     @Test
+    void 코드를_조금_다르게_옮겨_적거나_줄을_틀려도_바뀐_줄에_맞춘다() {
+        FileDiff file = new FileDiff("a/A.java", Layer.SERVICE, List.of(
+                new DiffLine(10, false, "    void delete(List<String> ids) {"),
+                new DiffLine(11, true, "        mapper.delete(ids);"),
+                new DiffLine(12, true, "        runAfterCommit(() -> cache.removeRulesFromCache(ids));"),
+                new DiffLine(13, false, "    }"),
+                new DiffLine(30, false, "    int far;")));
+        assertThat(LlmBugReviewer.pinLine(file, 10, "cache.removeRulesFromCache(ids);")).as("괄호를 빼먹음").isEqualTo(12);
+        assertThat(LlmBugReviewer.pinLine(file, 40, "mapper.delete(ids);\n    cache.x();")).as("여러 줄 인용은 첫 줄로").isEqualTo(11);
+        assertThat(LlmBugReviewer.pinLine(file, 13, "전혀 다른 말입니다")).as("가까운 바뀐 줄").isEqualTo(12);
+        assertThat(LlmBugReviewer.pinLine(file, 30, "int far;")).as("멀면 그대로 두고 뒤에서 거른다").isEqualTo(30);
+    }
+
+    @Test
     void 다시_물어서_맞다고_한_것만_확인된_것으로_본다() {
         Finding finding = new Finding("BUG", "src/main/java/a/Page.java", 17, "m", "s");
         CodeView view = CodeViewTest.view(CodeViewTest.SOURCE);
-        answers.add("{\"real\":true,\"reason\":\"맞다\"}");
-        answers.add("{\"real\":false,\"reason\":\"앞에서 막는다\"}");
+        answers.add("{\"real\":true,\"assumption\":false,\"reason\":\"맞다\"}");
+        answers.add("{\"real\":false,\"assumption\":false,\"reason\":\"앞에서 막는다\"}");
+
+        answers.add("{\"real\":true,\"assumption\":true,\"reason\":\"누가 null 을 넘기면\"}");
 
         LlmBugReviewer reviewer = reviewer();
         assertThat(reviewer.confirm(view, finding, null)).isTrue();
         assertThat(reviewer.confirm(view, finding, null)).isFalse();
+        assertThat(reviewer.confirm(view, finding, null)).as("근거 없는 가정").isFalse();
         assertThat(prompts.getFirst()).contains("[지적] L17");
     }
 }
