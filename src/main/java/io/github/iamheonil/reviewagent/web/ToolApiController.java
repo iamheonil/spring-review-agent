@@ -98,7 +98,7 @@ public class ToolApiController {
     public ResponseEntity<?> verify(@PathVariable long jobId, @RequestHeader(value = "X-Agent-Token", required = false) String auth) {
         return call(jobId, auth, (p, job) -> {
             VerifiedFindings v = p.verify(job, scm);
-            return Map.of("kept", v.kept().size(), "dropped", v.dropped().size());
+            return Map.of("kept", v.kept().size(), "dropped", v.dropped().size(), "bugs", p.bugs(job, scm).kept().size());
         });
     }
 

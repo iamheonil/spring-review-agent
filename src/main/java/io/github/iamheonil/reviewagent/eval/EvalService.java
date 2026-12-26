@@ -29,9 +29,11 @@ import io.github.iamheonil.reviewagent.job.NewReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.StepStore;
+import io.github.iamheonil.reviewagent.review.BugReviewer;
 import io.github.iamheonil.reviewagent.review.FailureAnalysis;
 import io.github.iamheonil.reviewagent.review.Finding;
 import io.github.iamheonil.reviewagent.review.ReviewPipeline;
+import io.github.iamheonil.reviewagent.review.StepResults.BugsResult;
 import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
 import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
 import io.github.iamheonil.reviewagent.review.StepResults.TestStatus;
@@ -246,6 +248,7 @@ public class EvalService {
         VerifiedFindings verified = steps.load(jobId, "RECHECK", VerifiedFindings.class)
                 .or(() -> steps.load(jobId, "VERIFY", VerifiedFindings.class))
                 .orElse(new VerifiedFindings(List.of(), List.of()));
+        BugsResult bugs = steps.load(jobId, "BUGS", BugsResult.class).orElse(BugsResult.empty());
         JudgeResult judged = steps.load(jobId, "JUDGE", JudgeResult.class).orElse(new JudgeResult(List.of(), List.of(), Map.of()));
         TestsResult tests = steps.load(jobId, "TESTS", TestsResult.class).orElse(null);
         Map<String, List<io.github.iamheonil.reviewagent.rules.Rule>> retrieved = steps.load(jobId, "RETRIEVE_RULES",
@@ -254,7 +257,14 @@ public class EvalService {
         int retrievedRules = retrieved.values().stream().mapToInt(List::size).sum();
         FailureAnalysis failure = steps.load(jobId, "FAILURE_ANALYSIS", FailureAnalysis.class).orElse(null);
 
-        List<Finding> unmatched = new ArrayList<>(verified.kept());
+        List<Finding> kept = new ArrayList<>(verified.kept());
+        List<Finding> droppedFindings = new ArrayList<>(verified.dropped());
+        if (c.realRepository()) {
+            // 규칙 위반을 재는 샘플 케이스는 버그 정답이 없어서, 버그 의심은 실제 저장소 케이스에서만 채점한다
+            kept.addAll(bugs.kept());
+            droppedFindings.addAll(bugs.dropped());
+        }
+        List<Finding> unmatched = new ArrayList<>(kept);
         List<String> missed = new ArrayList<>();
         int tp = 0;
         int duplicates = 0;
@@ -289,13 +299,11 @@ public class EvalService {
             }
         }
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
-        return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
-                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size(),
-                diff.files().size(), duplicates, verified.kept(), verified.dropped());
+        return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, droppedFindings.size(),
+                testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size() + bugs.failedFiles().size(), judged.findings().size(),
+                diff.files().size(), duplicates, kept, droppedFindings);
     }
 
-    /** 실제 버그 케이스의 정답 표시. 어느 규칙으로 짚었든 버그가 난 줄 근처면 맞힌 것으로 본다. */
-    static final String BUG = "BUG";
     /** 버그는 여러 줄에 걸쳐 있어 옆줄을 짚기도 한다. 이만큼 떨어진 줄까지 맞힌 것으로 본다 */
     static final int BUG_LINE_TOLERANCE = 3;
 
@@ -303,7 +311,7 @@ public class EvalService {
         if (!f.path().equals(e.path())) {
             return false;
         }
-        return BUG.equals(e.ruleId())
+        return BugReviewer.BUG.equals(e.ruleId())
                 ? lines.stream().anyMatch(l -> Math.abs(l - f.line()) <= BUG_LINE_TOLERANCE)
                 : f.ruleId().equals(e.ruleId()) && lines.contains(f.line());
     }
@@ -314,7 +322,7 @@ public class EvalService {
         if (judged.failedFiles().contains(e.path())) {
             return MISS_JUDGE_FAILED;
         }
-        if (BUG.equals(e.ruleId())) {
+        if (BugReviewer.BUG.equals(e.ruleId())) {
             return MISS_NOT_FLAGGED;   // 버그는 규칙 검색과 상관없다
         }
         boolean found = retrieved.getOrDefault(e.path(), List.of()).stream().anyMatch(r -> r.id().equals(e.ruleId()));

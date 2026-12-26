@@ -19,6 +19,7 @@ import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.ReviewJobWorker;
 import io.github.iamheonil.reviewagent.review.ReviewPipeline;
 import io.github.iamheonil.reviewagent.support.FakeFailureAnalyzer;
+import io.github.iamheonil.reviewagent.support.FakeBugReviewer;
 import io.github.iamheonil.reviewagent.support.FakeFindingChecker;
 import io.github.iamheonil.reviewagent.support.FakeJudge;
 import io.github.iamheonil.reviewagent.support.FakeTestRunner;
@@ -60,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "review.top-k=13",
         "review.github.webhook-secret=test-secret",
         "review.tests.mode=process",
+        "review.bugs=true",
         "review.workspace-dir=build/test-workspaces",
         "spring.ai.model.embedding=none",
         "spring.ai.ollama.init.pull-model-strategy=never",
@@ -108,6 +110,12 @@ class ReviewFlowIntegrationTest {
         @Primary
         FakeFindingChecker fakeFindingChecker() {
             return new FakeFindingChecker();
+        }
+
+        @Bean
+        @Primary
+        FakeBugReviewer fakeBugReviewer() {
+            return new FakeBugReviewer();
         }
     }
 
@@ -208,6 +216,20 @@ class ReviewFlowIntegrationTest {
                     .andExpect(jsonPath(c[2]).exists());
         }
         assertThat(jdbc.sql("SELECT count(*) FROM review_job").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void 버그_점검은_다시_확인된_것만_코멘트에_남기고_결과를_저장한다() {
+        scm.diff = caseDiff("10-discount-bug").replace("@@ -13,7 +13,7 @@", "@@ -13,7 +13,8 @@")
+                .replace("+            return base * 15 / 100;", """
+                        +            // BUG:아님
+                        +            return base * 15 / 100; // BUG:할인율이 다름""".strip());
+        jobs.enqueue(new NewReviewJob("acme/shop", 31, "3131313"));
+
+        pipeline.run(jobs.claimNext().orElseThrow());
+
+        assertThat(scm.comments.getFirst()).contains("버그 의심 **1건**").contains("BUG:할인율이 다름").doesNotContain("BUG:아님");
+        assertThat(jdbc.sql("SELECT jsonb_array_length(output -> 'dropped') FROM review_step WHERE step = 'BUGS'").query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

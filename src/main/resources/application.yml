@@ -74,6 +74,8 @@ review:
   # 저장소별로 다른 규칙 세트를 쓰려면:
   # repositories:
   #   my-org/billing-api: billing-standard
+  # 규칙 위반과 별도로 버그도 찾는다. 파일마다 AI 를 더 부른다. 실제 버그로 정확도를 재는 중이라 아직 꺼 둔다
+  bugs: ${REVIEW_BUGS:false}
   top-k: 6
   max-attempts: 3
   max-files: 30
@@ -135,3 +137,4 @@ logging:
   level:
     # 측정할 때는 LLM 원본 응답까지 남긴다
     io.github.iamheonil.reviewagent.review.LlmStandardsJudge: DEBUG
+    io.github.iamheonil.reviewagent.review.LlmBugReviewer: DEBUG

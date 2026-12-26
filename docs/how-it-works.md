@@ -5,8 +5,8 @@
 ## 동작 방식
 
 ```
-FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TESTS ─(계속 실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
-                                                                   └─ 실패한 테스트만 다시 실행 (최대 2회)
+FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → BUGS → TESTS ─(계속 실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
+                                                                          └─ 실패한 테스트만 다시 실행 (최대 2회)
 ```
 
 1. **웹훅 수신** `POST /webhooks/github`
@@ -41,11 +41,15 @@ FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TE
    근거 확인(8번)은 잘못된 지적만 거를 수 있고 숨겨진 지적은 못 찾기 때문에, 입력 쪽에서 막는 것입니다.
 8. **근거 검증** 규칙 ID가 검색 결과에 있는지, 줄 번호가 실제로 바뀐 줄인지, 규칙에 `단서`(정규식)가 있으면 그 줄에 단서가 보이는지 코드로 확인합니다.
    단서가 없는 규칙의 지적은 LLM 에 그 지적 하나만 따로 다시 물어 거릅니다(RECHECK). 뺀 지적 수는 리포트에 표시합니다.
-9. **관련 테스트** 영향받는 클래스를 참조하는 테스트 클래스만 골라 Gradle/Maven 으로 실행하고 JUnit XML 에서 실패를 읽습니다.
+9. **버그 점검** 규칙 위반과 따로, 바뀐 줄이 실제로 잘못 동작하는지 봅니다(BUGS).
+   Diff 만으로는 필드 타입이나 메서드 전체를 알 수 없어서, 바뀐 줄이 든 메서드 전체와 필드 선언, 지워진 줄까지 붙여서 묻습니다.
+   "어떤 상황에서 무엇이 잘못되는지"를 말하지 못한 지적은 버리고, 남은 것은 하나씩 다시 물어 맞다고 한 것만 리포트의 "버그 의심"에 적습니다.
+   파일마다 AI 를 더 부르고 아직 정확도를 재는 중이라 기본은 꺼져 있습니다(`REVIEW_BUGS=true` 로 켬).
+10. **관련 테스트** 영향받는 클래스를 참조하는 테스트 클래스만 골라 Gradle/Maven 으로 실행하고 JUnit XML 에서 실패를 읽습니다.
    실패하면 실패한 테스트만 최대 2번 다시 돌립니다. 다시 돌려서 통과하면 불안정(flaky) 테스트로 표시하고,
    끝까지 실패하면 실패 내용·호출 경로·바뀐 코드를 고성능 모델에 주고 원인 줄을 짚게 합니다. 이때도 바뀐 줄이 아니면 버립니다.
    PR 코드를 실행하는 일이라 기본은 꺼져 있고(`TESTS_MODE=off`), `docker` 모드는 메모리·CPU·프로세스 수를 제한한 일회용 컨테이너에서 돌립니다.
-10. **PR 코멘트·Slack** 같은 PR에 다시 푸시하면 기존 코멘트를 고칩니다. Slack 에는 요약과 PR 링크만 보내고, 머지는 사람이 합니다.
+11. **PR 코멘트·Slack** 같은 PR에 다시 푸시하면 기존 코멘트를 고칩니다. Slack 에는 요약과 PR 링크만 보내고, 머지는 사람이 합니다.
 
 ## LangGraph 모드 (n8n → FastAPI → 큐 → LangGraph)
 

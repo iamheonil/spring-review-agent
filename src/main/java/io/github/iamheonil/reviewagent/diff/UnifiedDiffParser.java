@@ -1,7 +1,9 @@
 package io.github.iamheonil.reviewagent.diff;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,6 +64,32 @@ public final class UnifiedDiffParser {
         }
         add(files, path, lines);
         return files;
+    }
+
+    /** 파일별로 지워진 줄. 줄 번호는 지워진 자리 바로 뒤에 오는 새 파일 줄 번호. */
+    public static Map<String, List<DiffLine>> removedLines(String diff) {
+        Map<String, List<DiffLine>> out = new LinkedHashMap<>();
+        String path = null;
+        int newLine = 0;
+        boolean inHunk = false;
+        for (String raw : diff.split("\n", -1)) {
+            String line = raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
+            Matcher hunk = HUNK.matcher(line);
+            if (line.startsWith("diff --git ")) {
+                path = null;
+                inHunk = false;
+            } else if (!inHunk && line.startsWith("+++ ")) {
+                path = stripPrefix(line.substring(4).trim());
+            } else if (hunk.matches()) {
+                newLine = Integer.parseInt(hunk.group(1));
+                inHunk = true;
+            } else if (inHunk && line.startsWith("-")) {
+                out.computeIfAbsent(path, k -> new ArrayList<>()).add(new DiffLine(newLine, false, line.substring(1)));
+            } else if (inHunk && !line.startsWith("\\")) {
+                newLine++;
+            }
+        }
+        return out;
     }
 
     private static void add(List<FileDiff> files, String path, List<DiffLine> lines) {

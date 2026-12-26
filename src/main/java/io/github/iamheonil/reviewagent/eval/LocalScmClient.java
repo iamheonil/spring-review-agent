@@ -52,16 +52,16 @@ public class LocalScmClient implements ScmClient {
 
     @Override
     public void checkout(String repository, String headSha, Path dir) {
-        Path after = caseOf(prNumberFor(headSha)).dir().resolve("after");
-        if (Files.isDirectory(after)) {
+        EvalCase evalCase = caseOf(prNumberFor(headSha));
+        if (evalCase.realRepository()) {
             // 실제 공개 저장소 케이스는 변경이 끝난 뒤의 소스를 통째로 들고 있다 (samples/tools/fetch_real_bugs.py)
-            copyTree(after, dir);
+            copyTree(evalCase.dir().resolve("after"), dir);
             run(dir, "git", "init", "-q");
             return;
         }
         copyTree(baseApp, dir);
         run(dir, "git", "init", "-q");
-        run(dir, "git", "apply", "--whitespace=nowarn", caseOf(prNumberFor(headSha)).dir().resolve("change.diff").toAbsolutePath().toString());
+        run(dir, "git", "apply", "--whitespace=nowarn", evalCase.dir().resolve("change.diff").toAbsolutePath().toString());
     }
 
     @Override

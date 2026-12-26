@@ -10,6 +10,7 @@ import java.util.List;
 import io.github.iamheonil.reviewagent.job.NewReviewJob;
 import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.support.FakeFailureAnalyzer;
+import io.github.iamheonil.reviewagent.support.FakeBugReviewer;
 import io.github.iamheonil.reviewagent.support.FakeFindingChecker;
 import io.github.iamheonil.reviewagent.support.FakeJudge;
 import io.github.iamheonil.reviewagent.support.FakeScmClient;
@@ -70,6 +71,7 @@ class ToolApiIntegrationTest {
         @Bean @Primary FakeTestRunner fakeTestRunner() { return new FakeTestRunner(); }
         @Bean @Primary FakeFailureAnalyzer fakeFailureAnalyzer() { return new FakeFailureAnalyzer(); }
         @Bean @Primary FakeFindingChecker fakeFindingChecker() { return new FakeFindingChecker(); }
+        @Bean @Primary FakeBugReviewer fakeBugReviewer() { return new FakeBugReviewer(); }
     }
 
     @Autowired MockMvc mvc;

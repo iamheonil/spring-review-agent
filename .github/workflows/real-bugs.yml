@@ -21,6 +21,10 @@ on:
       shards:
         description: 몇 개로 나눠 돌릴지
         default: '10'
+      bugs:
+        description: 버그 점검 단계를 켤지
+        type: boolean
+        default: true
       only:
         description: 특정 케이스만 (쉼표로 구분, 비우면 전부)
         default: ''
@@ -103,6 +107,7 @@ jobs:
       - name: 측정
         env:
           TESTS_MODE: 'off'
+          REVIEW_BUGS: ${{ inputs.bugs }}
           EVAL_CASES_DIR: ${{ env.EVAL_CASES_DIR }}
         run: java -Xmx2g -jar app/*.jar --spring.profiles.active=eval --eval.cases-dir="$EVAL_CASES_DIR"
       - name: 결과

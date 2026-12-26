@@ -125,7 +125,7 @@ public class LlmStandardsJudge implements StandardsJudge {
     }
 
     /** 그대로 읽어 보고, 안 되면 앞뒤 설명을 떼고 첫 '{' 부터 마지막 '}' 까지만 읽는다. 빈 답은 지적 없음. */
-    static Output parse(BeanOutputConverter<Output> converter, String raw) {
+    static <T> T parse(BeanOutputConverter<T> converter, String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }

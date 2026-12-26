@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import io.github.iamheonil.reviewagent.support.FakeFailureAnalyzer;
+import io.github.iamheonil.reviewagent.support.FakeBugReviewer;
 import io.github.iamheonil.reviewagent.support.FakeFindingChecker;
 import io.github.iamheonil.reviewagent.support.FakeJudge;
 import io.github.iamheonil.reviewagent.support.FakeTestRunner;
@@ -74,6 +75,12 @@ class EvalRunnerIntegrationTest {
         @Primary
         FakeFindingChecker fakeFindingChecker() {
             return new FakeFindingChecker();
+        }
+
+        @Bean
+        @Primary
+        FakeBugReviewer fakeBugReviewer() {
+            return new FakeBugReviewer();
         }
 
         @Bean

@@ -35,7 +35,7 @@ class GitHubScmClientTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        ReviewProperties props = new ReviewProperties("rulesets", "spring-common", Map.of(), 6, 3, Duration.ofSeconds(5), 30, "ws", true,
+        ReviewProperties props = new ReviewProperties("rulesets", "spring-common", Map.of(), 6, 3, Duration.ofSeconds(5), 30, "ws", true, true,
                 new ReviewProperties.GitHub(API, "t0ken", "", "https://github.test"), new ReviewProperties.Tests("off", Duration.ofMinutes(1), 2, ""),
                 new ReviewProperties.Models("", "", 40), new ReviewProperties.Slack("", "", ""), new ReviewProperties.Agent(""));
         client = new GitHubScmClient(builder, props);

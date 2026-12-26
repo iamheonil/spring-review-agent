@@ -65,6 +65,7 @@ Secret 은 `WEBHOOK_SECRET` 과 같은 값, 이벤트는 Pull requests 로 등�
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `bge-m3` / `1024` | 임베딩 모델과 차원 (모델을 바꾸면 차원도 맞춰야 함) |
 | `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise 면 `https://<호스트>/api/v3` |
 | `LIGHT_MODEL` / `HEAVY_MODEL` | (비어 있음) | 둘 다 정하면 파일마다 모델을 골라 씀 (예: `qwen2.5-coder:3b` / `qwen2.5-coder:14b`) |
+| `REVIEW_BUGS` | `false` | 규칙 위반과 별도로 버그도 찾기. 파일마다 AI 를 더 부름 |
 | `TESTS_MODE` | `off` | `off` / `process`(이 서버에서 실행, 믿을 수 있는 저장소만) / `docker`(일회용 컨테이너) |
 | `SLACK_WEBHOOK_URL` | (비어 있음) | Slack Incoming Webhook 주소 (리뷰 끝 알림) |
 | `SLACK_SIGNING_SECRET` | (비어 있음) | Slack 앱 Signing Secret. 있으면 `/review` 명령을 받음 ([동작 자세히](how-it-works.md#slack-에서-리뷰-요청)) |

@@ -117,6 +117,7 @@ export interface ReviewSteps {
   JUDGE?: { findings: Finding[]; failedFiles: string[]; routes: Record<string, string> }
   VERIFY?: { kept: Finding[]; dropped: Finding[] }
   RECHECK?: { kept: Finding[]; dropped: Finding[] }
+  BUGS?: { kept: Finding[]; dropped: Finding[]; failedFiles: string[] }
   TESTS?: { status: string; testClasses: string[]; runs: TestRun[]; flaky: string[]; note: string | null }
   FAILURE_ANALYSIS?: { summary: string; suspects: { path: string; line: number; reason: string }[] }
   PUBLISH?: { commentUrl: string; findings: number; report: string | null }

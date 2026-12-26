@@ -42,6 +42,13 @@ public final class StepResults {
     public record VerifiedFindings(List<Finding> kept, List<Finding> dropped) {
     }
 
+    /** 버그 점검 결과. dropped 는 다시 확인했더니 아니었던 것, failedFiles 는 모델 답을 못 받아 못 본 파일. */
+    public record BugsResult(List<Finding> kept, List<Finding> dropped, List<String> failedFiles) {
+        public static BugsResult empty() {
+            return new BugsResult(List.of(), List.of(), List.of());
+        }
+    }
+
     public enum TestStatus { SKIPPED, NO_TESTS, PASSED, FLAKY, FAILED, ERROR }
 
     /**

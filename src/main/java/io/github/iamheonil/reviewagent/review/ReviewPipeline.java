@@ -5,12 +5,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import io.github.iamheonil.reviewagent.ReviewProperties;
+import io.github.iamheonil.reviewagent.diff.DiffLine;
 import io.github.iamheonil.reviewagent.diff.FileDiff;
 import io.github.iamheonil.reviewagent.diff.Layer;
 import io.github.iamheonil.reviewagent.diff.UnifiedDiffParser;
@@ -24,6 +27,7 @@ import io.github.iamheonil.reviewagent.job.ReviewJobRepository;
 import io.github.iamheonil.reviewagent.job.StepStore;
 import io.github.iamheonil.reviewagent.notify.SlackNotifier;
 import io.github.iamheonil.reviewagent.report.ReportFormatter;
+import io.github.iamheonil.reviewagent.review.StepResults.BugsResult;
 import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
 import io.github.iamheonil.reviewagent.review.StepResults.ImpactStep;
 import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
@@ -48,8 +52,8 @@ import org.springframework.stereotype.Component;
 /**
  * PR 하나를 점검하는 순서.
  * <pre>
- * FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → TESTS ─(실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
- *                                                          └─ 실패한 테스트만 다시 실행 (최대 maxReruns 회)
+ * FETCH_DIFF → IMPACT → RETRIEVE_RULES → JUDGE → VERIFY → RECHECK → BUGS → TESTS ─(실패)→ FAILURE_ANALYSIS → PUBLISH → NOTIFY
+ *                                                                 └─ 실패한 테스트만 다시 실행 (최대 maxReruns 회)
  * </pre>
  * 각 단계 결과는 {@link StepStore} 에 저장되어, 실패 후 다시 돌 때 끝난 단계는 건너뛴다.
  */
@@ -64,6 +68,7 @@ public class ReviewPipeline {
     private final StandardsJudge judge;
     private final FailureAnalyzer failureAnalyzer;
     private final FindingChecker checker;
+    private final BugReviewer bugReviewer;
     private final TestRunner testRunner;
     private final ModelRouter router;
     private final SlackNotifier slack;
@@ -73,7 +78,7 @@ public class ReviewPipeline {
     private final AiSettingsService aiSettings;
 
     public ReviewPipeline(ScmClient scm, RuleRetriever retriever, RuleRepository rules, StandardsJudge judge,
-                          FailureAnalyzer failureAnalyzer, FindingChecker checker, TestRunner testRunner, ModelRouter router,
+                          FailureAnalyzer failureAnalyzer, FindingChecker checker, BugReviewer bugReviewer, TestRunner testRunner, ModelRouter router,
                           SlackNotifier slack, StepStore steps, ReviewProperties properties,
                           ReviewJobRepository jobs, AiSettingsService aiSettings) {
         this.jobs = jobs;
@@ -84,6 +89,7 @@ public class ReviewPipeline {
         this.judge = judge;
         this.failureAnalyzer = failureAnalyzer;
         this.checker = checker;
+        this.bugReviewer = bugReviewer;
         this.testRunner = testRunner;
         this.router = router;
         this.slack = slack;
@@ -102,6 +108,7 @@ public class ReviewPipeline {
         rules(job, scm);
         judge(job, scm);
         verify(job, scm);
+        bugs(job, scm);
         TestsResult tests = tests(job, scm);
         if (tests.status() == TestStatus.FAILED) {
             analyzeFailure(job, scm, 1);
@@ -179,6 +186,56 @@ public class ReviewPipeline {
         return steps.run(job.id(), "RECHECK", VerifiedFindings.class, () -> recheck(job, ruleset, diff, cited));
     }
 
+    /** BUGS: 바뀐 메서드 전체를 보여 주고 실제로 잘못 동작하는 곳을 찾는다. 찾은 것은 하나씩 다시 확인한다. */
+    public BugsResult bugs(ReviewJob job, ScmClient scm) {
+        if (!properties.bugs()) {
+            return BugsResult.empty();
+        }
+        DiffResult diff = loadDiff(job, scm);
+        return steps.run(job.id(), "BUGS", BugsResult.class, () -> findBugs(job, scm, diff));
+    }
+
+    private BugsResult findBugs(ReviewJob job, ScmClient scm, DiffResult diff) {
+        Path workspace = workspace(job);
+        try {
+            ensureWorkspace(scm, job, workspace);
+        } catch (RuntimeException e) {
+            log.warn("작업 {} 코드를 받지 못해 Diff 만으로 버그 점검: {}", job.id(), e.toString());
+        }
+        Map<String, List<DiffLine>> removed = UnifiedDiffParser.removedLines(
+                scm.fetchDiff(job.repository(), job.prNumber(), job.headSha()));
+        String model = router.forFailureAnalysis().model();   // 버그 찾기는 어려운 일이라 라우팅을 켰으면 늘 고성능 모델
+        List<Finding> kept = new ArrayList<>();
+        List<Finding> dropped = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+        for (FileDiff file : diff.files()) {
+            if (file.layer() == Layer.TEST) {
+                continue;
+            }
+            try {
+                CodeView view = CodeView.of(file, readSource(workspace, file.path()), removed.getOrDefault(file.path(), List.of()));
+                Set<Integer> seen = new HashSet<>();
+                for (Finding f : bugReviewer.find(view, model)) {
+                    boolean ok = file.addedLineNumbers().contains(f.line()) && seen.add(f.line())
+                            && bugReviewer.confirm(view, f, model);
+                    (ok ? kept : dropped).add(f);
+                }
+            } catch (RuntimeException e) {
+                log.warn("작업 {} 파일 {} 버그 점검 실패: {}", job.id(), file.path(), e.toString());
+                failed.add(file.path());
+            }
+        }
+        return new BugsResult(kept, dropped, failed);
+    }
+
+    private static String readSource(Path workspace, String path) {
+        Path file = workspace.resolve(path).normalize();
+        if (!file.startsWith(workspace) || !Files.isRegularFile(file)) {
+            return null;
+        }
+        return String.join("\n", readLines(file));
+    }
+
     /** TESTS: 관련 테스트만 돌리고, 실패하면 실패한 것만 다시 돌려 불안정 테스트를 가린다. */
     public TestsResult tests(ReviewJob job, ScmClient scm) {
         ImpactStep impact = impact(job, scm);
@@ -233,6 +290,7 @@ public class ReviewPipeline {
         ImpactStep impact = impact(job, scm);
         JudgeResult judged = judge(job, scm);
         VerifiedFindings verified = verify(job, scm);
+        BugsResult bugs = bugs(job, scm);
         TestsResult tests = tests(job, scm);
         FailureAnalysis failure = failureAttempt > 0 && tests.status() == TestStatus.FAILED
                 ? analyzeFailure(job, scm, failureAttempt) : null;
@@ -240,17 +298,17 @@ public class ReviewPipeline {
         PublishResult published = steps.run(job.id(), "PUBLISH", PublishResult.class, () -> {
             ensureLatest(job, scm);   // 리뷰하는 데 수십 분 걸릴 수 있어서, 올리기 직전에 한 번 더 본다
             String body = ReportFormatter.format(new ReportFormatter.Report(ruleset, job.headSha(), diff, impact, judged,
-                    verified, tests, failure), rules::find);
+                    verified, bugs, tests, failure), rules::find);
             String url = scm.upsertComment(job.repository(), job.prNumber(), ReportFormatter.MARKER, body);
-            log.info("작업 {} 리포트 등록: {} (지적 {}건, 제외 {}건, 테스트 {})", job.id(), url,
-                    verified.kept().size(), verified.dropped().size(), tests.status());
-            return new PublishResult(url, verified.kept().size(), body);
+            log.info("작업 {} 리포트 등록: {} (지적 {}건, 버그 의심 {}건, 제외 {}건, 테스트 {})", job.id(), url,
+                    verified.kept().size(), bugs.kept().size(), verified.dropped().size(), tests.status());
+            return new PublishResult(url, verified.kept().size() + bugs.kept().size(), body);
         });
 
         if (slack.enabled()) {
             steps.run(job.id(), "NOTIFY", NotifyResult.class, () -> {
                 slack.send(ReportFormatter.slackSummary(job.repository(), job.prNumber(),
-                        scm.pullRequestUrl(job.repository(), job.prNumber()), verified, tests));
+                        scm.pullRequestUrl(job.repository(), job.prNumber()), verified, bugs, tests));
                 return new NotifyResult(true);
             });
         }

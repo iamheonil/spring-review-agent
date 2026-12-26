@@ -8,6 +8,7 @@ import java.util.Set;
 import io.github.iamheonil.reviewagent.impact.ImpactResult;
 import io.github.iamheonil.reviewagent.review.FailureAnalysis;
 import io.github.iamheonil.reviewagent.review.Finding;
+import io.github.iamheonil.reviewagent.review.StepResults.BugsResult;
 import io.github.iamheonil.reviewagent.review.StepResults.DiffResult;
 import io.github.iamheonil.reviewagent.review.StepResults.ImpactStep;
 import io.github.iamheonil.reviewagent.review.StepResults.JudgeResult;
@@ -35,7 +36,7 @@ class ReportFormatterTest {
                                 List.of("POST /orders → OrderController#create → OrderServiceImpl#create → PriceCalculator#total → PriceCalculator#discount"),
                                 Set.of("PriceCalculator")), null),
                         new JudgeResult(List.of(FINDING), List.of(), Map.of("a", "LIGHT", "b", "HEAVY")),
-                        new VerifiedFindings(List.of(FINDING), List.of(new Finding("X", "p", 1, "m", "s"))),
+                        new VerifiedFindings(List.of(FINDING), List.of(new Finding("X", "p", 1, "m", "s"))), BugsResult.empty(),
                         new TestsResult(TestStatus.FAILED, List.of("a.PriceCalculatorTest"), List.of(failedRun, failedRun, failedRun), List.of(), null),
                         new FailureAnalysis("VIP 할인율이 15% 로 바뀜", List.of(new FailureAnalysis.Suspect("a/PriceCalculator.java", 12, "할인율 변경")))),
                 (rs, id) -> id.equals("SEC-001") ? Optional.of(RULE) : Optional.empty());
@@ -61,7 +62,7 @@ class ReportFormatterTest {
                         new DiffResult(List.of(), List.of()),
                         new ImpactStep(ImpactResult.empty(), "git fetch 실패"),
                         new JudgeResult(List.of(), List.of(), Map.of()),
-                        new VerifiedFindings(List.of(), List.of()),
+                        new VerifiedFindings(List.of(), List.of()), BugsResult.empty(),
                         new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "테스트 실행 꺼짐"), null),
                 (rs, id) -> Optional.empty());
         assertThat(md).contains("표준 위반 없음 · 테스트 실행 안 함")
@@ -71,12 +72,27 @@ class ReportFormatterTest {
     }
 
     @Test
+    void 버그_의심은_상황과_결과를_보여주고_제목에도_센다() {
+        String md = ReportFormatter.format(new ReportFormatter.Report("team", "abc1234",
+                        new DiffResult(List.of(), List.of()),
+                        new ImpactStep(ImpactResult.empty(), null),
+                        new JudgeResult(List.of(), List.of(), Map.of()),
+                        new VerifiedFindings(List.of(), List.of()),
+                        new BugsResult(List.of(new Finding("BUG", "a/Page.java", 8, "size 가 null → NPE", "size 를 검사")), List.of(), List.of("b/Fail.java")),
+                        new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "꺼짐"), null),
+                (rs, id) -> Optional.empty());
+        assertThat(md).contains("버그 의심 **1건** · 표준 위반 없음")
+                .contains("| `a/Page.java:8` | size 가 null → NPE | size 를 검사 |")
+                .contains("버그 점검 실패 1개");
+    }
+
+    @Test
     void 너무_길어서_끝까지_못_본_곳은_사람이_보라고_적는다() {
         String md = ReportFormatter.format(new ReportFormatter.Report("team", "abc1234",
                         new DiffResult(List.of(), List.of()),
                         new ImpactStep(ImpactResult.empty(), null),
                         new JudgeResult(List.of(), List.of(), Map.of(), List.of("a/BigService.java L2000~3000")),
-                        new VerifiedFindings(List.of(), List.of()),
+                        new VerifiedFindings(List.of(), List.of()), BugsResult.empty(),
                         new TestsResult(TestStatus.SKIPPED, List.of(), List.of(), List.of(), "꺼짐"), null),
                 (rs, id) -> Optional.empty());
         assertThat(md).contains("끝까지 점검하지 못한 곳이 있어요").contains("`a/BigService.java L2000~3000`");

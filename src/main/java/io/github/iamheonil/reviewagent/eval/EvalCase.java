@@ -13,6 +13,11 @@ import java.util.List;
  */
 public record EvalCase(String id, Path dir, String title, List<Expected> findings, boolean testsFail, String suspect) {
 
+    /** 샘플 앱이 아니라 공개 저장소에서 받은 케이스인지. 이런 케이스는 바뀐 뒤의 소스(after/)를 들고 있다. */
+    public boolean realRepository() {
+        return java.nio.file.Files.isDirectory(dir.resolve("after"));
+    }
+
     public record Expected(String ruleId, String path, java.util.List<String> matches) {
     }
 }

@@ -5,7 +5,7 @@ import { Markdown, StatusBadge } from './common'
 
 const STEPS: [string, string][] = [
   ['FETCH_DIFF', 'Diff'], ['IMPACT', '영향도'], ['RETRIEVE_RULES', '규칙 검색'], ['JUDGE', 'AI 판정'],
-  ['VERIFY', '근거 확인'], ['RECHECK', 'AI 재확인'], ['TESTS', '관련 테스트'], ['FAILURE_ANALYSIS', '실패 원인'],
+  ['VERIFY', '근거 확인'], ['RECHECK', 'AI 재확인'], ['BUGS', '버그 점검'], ['TESTS', '관련 테스트'], ['FAILURE_ANALYSIS', '실패 원인'],
   ['PUBLISH', 'PR 코멘트'], ['NOTIFY', 'Slack'],
 ]
 
@@ -45,8 +45,10 @@ export default function ReviewDetailPage() {
   if (!data) return <div className="empty">불러오는 중…</div>
   const { job, steps } = data
   const verified = steps.RECHECK ?? steps.VERIFY
-  const kept = verified?.kept ?? []
-  const dropped = verified?.dropped ?? []
+  const kept = [...(steps.BUGS?.kept ?? []), ...(verified?.kept ?? [])]
+  const dropped = [...(verified?.dropped ?? []), ...(steps.BUGS?.dropped ?? [])]
+  const proposed = (steps.JUDGE?.findings.length ?? 0) + (steps.BUGS ? steps.BUGS.kept.length + steps.BUGS.dropped.length : 0)
+  const failedFiles = [...new Set([...(steps.JUDGE?.failedFiles ?? []), ...(steps.BUGS?.failedFiles ?? [])])]
   const files = steps.FETCH_DIFF?.files ?? []
 
   return (
@@ -82,7 +84,7 @@ export default function ReviewDetailPage() {
       </div>
 
       <div className="grid grid-4">
-        <div className="card"><div className="stat-label">남긴 지적</div><div className="stat-value">{kept.length}</div><div className="stat-sub">AI 가 낸 지적 {steps.JUDGE?.findings.length ?? 0}건 중</div></div>
+        <div className="card"><div className="stat-label">남긴 지적</div><div className="stat-value">{kept.length}</div><div className="stat-sub">AI 가 낸 지적 {proposed}건 중</div></div>
         <div className="card"><div className="stat-label">뺀 지적</div><div className="stat-value">{dropped.length}</div><div className="stat-sub">근거 규칙·줄이 안 맞거나 재확인 탈락</div></div>
         <div className="card"><div className="stat-label">점검한 파일</div><div className="stat-value">{files.length}</div><div className="stat-sub">건너뜀 {steps.FETCH_DIFF?.skippedFiles.length ?? 0}</div></div>
         <div className="card"><div className="stat-label">관련 테스트</div><div className="stat-value" style={{ fontSize: 20 }}>{steps.TESTS?.status ?? '-'}</div><div className="stat-sub">{steps.TESTS?.testClasses.length ?? 0}개 클래스</div></div>
@@ -94,7 +96,7 @@ export default function ReviewDetailPage() {
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
-        {tab === 'findings' && <FindingsTab kept={kept} dropped={dropped} files={files} titles={data.ruleTitles} failed={steps.JUDGE?.failedFiles ?? []} routes={steps.JUDGE?.routes ?? {}} />}
+        {tab === 'findings' && <FindingsTab kept={kept} dropped={dropped} files={files} titles={{ ...data.ruleTitles, BUG: '버그 의심' }} failed={failedFiles} routes={steps.JUDGE?.routes ?? {}} />}
         {tab === 'report' && (steps.PUBLISH?.report ? <Markdown text={steps.PUBLISH.report} /> : <div className="empty">아직 리포트가 없습니다{steps.PUBLISH ? ' (이전 버전에서 만든 리뷰는 원문을 저장하지 않았습니다)' : ''}</div>)}
         {tab === 'impact' && <ImpactTab data={data} />}
         {tab === 'tests' && <TestsTab data={data} />}
