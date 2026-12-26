@@ -22,6 +22,8 @@ import org.springframework.ai.ollama.management.ModelManagementOptions;
 import org.springframework.ai.ollama.management.PullModelStrategy;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatModel;
 import org.springframework.ai.openai.responses.OpenAiResponsesChatOptions;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,7 +58,7 @@ public class ChatModelRegistry {
      * 답 길이 상한(토큰). 생각을 길게 하는 모델은 가끔 끝내지 못하고 계속 쓴다. 상한이 없으면
      * GPU 없는 서버에서 파일 하나에 20분 넘게 멈춰 있었다 (2026-12-26 gpt-oss:20b)
      */
-    static final int OLLAMA_MAX_ANSWER = 6000;
+    static final int OLLAMA_MAX_ANSWER = 5000;
 
     private static ClientHttpRequestFactory ollamaRequestFactory(boolean ping) {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -138,6 +140,8 @@ public class ChatModelRegistry {
                             .build())
                     .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0)
                             .numCtx(OLLAMA_CONTEXT).numPredict(OLLAMA_MAX_ANSWER).build())
+                    // 기본은 실패할 때마다 10번까지 다시 보낸다. 15분 대기가 겹치면 파일 하나에 두 시간씩 걸렸다
+                    .retryTemplate(new RetryTemplate(RetryPolicy.withMaxRetries(ping ? 0 : MAX_RETRIES)))
                     // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
                     .modelManagementOptions(ModelManagementOptions.builder()
                             .pullModelStrategy(PullModelStrategy.WHEN_MISSING).timeout(Duration.ofMinutes(30)).build())

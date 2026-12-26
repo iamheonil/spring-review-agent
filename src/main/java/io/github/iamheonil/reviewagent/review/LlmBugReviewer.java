@@ -11,7 +11,6 @@ import io.github.iamheonil.reviewagent.diff.FileDiff;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Component;
 
@@ -156,9 +155,7 @@ public class LlmBugReviewer implements BugReviewer {
         for (int attempt = 1; ; attempt++) {
             ChatClient.ChatClientRequestSpec request = models.client(system).prompt()
                     .user(attempt == 1 ? prompt : prompt + LlmStandardsJudge.RETRY_HINT);
-            if (model != null) {
-                request = request.options(ChatOptions.builder().model(model));
-            }
+            request = request.options(LlmStandardsJudge.options(model, attempt));
             String raw = request.call().content();
             log.debug("버그 점검 원본 응답 {} ({}번째): {}", path, attempt, raw);
             try {

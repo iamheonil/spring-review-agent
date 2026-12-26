@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.chat.prompt.ChatOptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -88,7 +90,18 @@ class ChatModelRegistryTest {
         String answer = ChatClient.builder(model).build().prompt().user("hi").call().content();
         assertThat(answer).isEqualTo("OK");
         assertThat(requests).filteredOn(r -> r.path().equals("/api/chat")).singleElement().satisfies(r ->
-                assertThat(r.body()).as("안 보내면 4,096 토큰에서 앞부분이 잘린다").contains("\"num_ctx\":16384").contains("\"num_predict\":6000"));
+                assertThat(r.body()).as("안 보내면 4,096 토큰에서 앞부분이 잘린다").contains("\"num_ctx\":16384").contains("\"num_predict\":5000"));
+    }
+
+    @Test
+    void 다시_물을_때_주는_temperature_는_로컬_모델에만_넘긴다() {
+        var prompt = new Prompt("hi", ChatOptions.builder().temperature(0.7).build());
+        for (AiProvider provider : List.of(AiProvider.OLLAMA, AiProvider.ANTHROPIC)) {
+            AiSettings s = settings(provider, baseUrl());
+            var options = KeyPool.adapt(prompt, ChatModelRegistry.build(s), new KeyPool.Entry("a", "a", s, true, true, null), null).getOptions();
+            assertThat(options.getTemperature()).as(provider.name()).isEqualTo(provider == AiProvider.OLLAMA ? 0.7 : null);
+            assertThat(options.getModel()).isEqualTo(s.activeModel());
+        }
     }
 
     @Test

@@ -18,6 +18,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -320,13 +321,18 @@ public class KeyPool {
      * 기본 설정·같은 회사의 모델 미지정 키는 호출마다 고른 모델(가벼운/고성능)을 그대로 쓰고,
      * 다른 회사 키나 모델을 정해 둔 키는 그 키의 모델로 보낸다 (claude 모델 이름을 Gemini 에 보내면 안 되니까).
      */
-    private static Prompt adapt(Prompt prompt, ChatModel model, Entry e, String override) {
+    static Prompt adapt(Prompt prompt, ChatModel model, Entry e, String override) {
         ChatOptions defaults = model.getOptions();
         ChatOptions options;
         if (e.inheritsRouting() && override != null && !override.isBlank()) {
             options = defaults.mutate().model(override).build();
         } else {
             options = defaults.mutate().build();
+        }
+        // 최신 Claude 는 temperature 를 받지 않는다(400). 로컬 모델에만 넘긴다
+        Double temperature = prompt.getOptions() == null ? null : prompt.getOptions().getTemperature();
+        if (model instanceof OllamaChatModel && temperature != null) {
+            options = options.mutate().temperature(temperature).build();
         }
         return new Prompt(prompt.getInstructions(), options);
     }

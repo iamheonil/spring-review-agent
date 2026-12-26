@@ -42,6 +42,7 @@ public class LlmStandardsJudge implements StandardsJudge {
     static final int MAX_WINDOWS = 5;
     /** JSON 을 못 읽으면 형식을 다시 알려 주고 한 번 더 묻는다 (3회차 h05 처럼 답이 있는데 형식만 틀린 경우) */
     static final int MAX_ATTEMPTS = 2;
+    static final double RETRY_TEMPERATURE = 0.7;
     static final String RETRY_HINT = """
 
             [주의] 앞선 답은 JSON 으로 읽을 수 없었다. 길게 생각하지 말고, 설명이나 코드 블록 없이 위 형식의 JSON 객체 하나만 답한다.
@@ -105,9 +106,7 @@ public class LlmStandardsJudge implements StandardsJudge {
         for (int attempt = 1; ; attempt++) {
             ChatClient.ChatClientRequestSpec request = models.client(SYSTEM).prompt()
                     .user(attempt == 1 ? prompt : prompt + RETRY_HINT);
-            if (model != null) {
-                request = request.options(ChatOptions.builder().model(model));
-            }
+            request = request.options(options(model, attempt));
             raw = request.call().content();
             log.debug("판정 원본 응답 {}{} (규칙 {}개, 모델 {}, {}번째): {}", part.path(), label, candidateRules.size(), model, attempt, raw);
             try {
@@ -122,6 +121,21 @@ public class LlmStandardsJudge implements StandardsJudge {
             }
         }
         return output == null || output.findings() == null ? List.of() : output.findings();
+    }
+
+    /**
+     * 처음엔 늘 같은 답이 나오게 묻고(설정의 temperature 0), 다시 물을 때만 조금 흔든다.
+     * 같은 말을 되풀이하다 답을 못 낸 모델은 똑같이 물으면 또 되풀이한다.
+     */
+    static ChatOptions.Builder<?> options(String model, int attempt) {
+        ChatOptions.Builder<?> options = ChatOptions.builder();
+        if (model != null) {
+            options.model(model);
+        }
+        if (attempt > 1) {
+            options.temperature(RETRY_TEMPERATURE);
+        }
+        return options;
     }
 
     /** 그대로 읽어 보고, 안 되면 앞뒤 설명을 떼고 첫 '{' 부터 마지막 '}' 까지만 읽는다.
