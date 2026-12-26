@@ -204,6 +204,7 @@ public class ReviewPipeline {
         }
         Map<String, List<DiffLine>> removed = UnifiedDiffParser.removedLines(
                 scm.fetchDiff(job.repository(), job.prNumber(), job.headSha()));
+        RelatedCode related = new RelatedCode(workspace);
         String model = router.forFailureAnalysis().model();   // 버그 찾기는 어려운 일이라 라우팅을 켰으면 늘 고성능 모델
         List<Finding> kept = new ArrayList<>();
         List<Finding> dropped = new ArrayList<>();
@@ -213,7 +214,9 @@ public class ReviewPipeline {
                 continue;
             }
             try {
-                CodeView view = CodeView.of(file, readSource(workspace, file.path()), removed.getOrDefault(file.path(), List.of()));
+                String source = readSource(workspace, file.path());
+                CodeView view = CodeView.of(file, source, removed.getOrDefault(file.path(), List.of()),
+                        related.of(source, file.addedLineNumbers()));
                 Set<Integer> seen = new HashSet<>();
                 for (Finding f : bugReviewer.find(view, model)) {
                     boolean ok = file.addedLineNumbers().contains(f.line()) && seen.add(f.line())

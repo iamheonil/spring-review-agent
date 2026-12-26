@@ -46,7 +46,7 @@ class CodeViewTest {
     static CodeView view(String source) {
         FileDiff file = UnifiedDiffParser.parse(DIFF).getFirst();
         List<DiffLine> removed = UnifiedDiffParser.removedLines(DIFF).get(file.path());
-        return CodeView.of(file, source, removed);
+        return CodeView.of(file, source, removed, "");
     }
 
     @Test
@@ -64,6 +64,24 @@ class CodeViewTest {
         String code = CodeView.render(view(SOURCE).file(), view(SOURCE).removed());
         assertThat(code.indexOf("- " + "        this.size = size == null")).isPositive()
                 .isLessThan(code.indexOf("L17 +"));
+    }
+
+    @Test
+    void 바뀐_메서드가_많으면_필드를_붙여_나눠_묻는다() {
+        StringBuilder source = new StringBuilder("class Big {\n    int field;\n");
+        for (int m = 0; m < 4; m++) {
+            source.append("    void m").append(m).append("() {\n").append("        call();\n".repeat(50)).append("    }\n");
+        }
+        source.append("}\n");
+        List<DiffLine> all = new java.util.ArrayList<>();
+        source.toString().lines().forEach(l -> all.add(new DiffLine(all.size() + 1, true, l)));
+        FileDiff file = new FileDiff("a/Big.java", io.github.iamheonil.reviewagent.diff.Layer.SERVICE, all);
+
+        List<FileDiff> parts = CodeView.of(file, source.toString(), List.of(), "").parts();
+
+        assertThat(parts).hasSize(2).allSatisfy(p -> assertThat(CodeView.render(p, List.of())).contains("int field;"));
+        assertThat(CodeView.render(parts.get(0), List.of())).contains("void m0()", "void m1()").doesNotContain("void m2()");
+        assertThat(CodeView.render(parts.get(1), List.of())).contains("void m2()", "void m3()");
     }
 
     @Test
