@@ -1,0 +1,115 @@
+# 공개 Spring 저장소의 실제 버그로 리뷰 에이전트를 잰다. 손으로만 시작한다 (Actions 탭 → Run workflow).
+# 무료 공개 모델을 GitHub 기본 서버(CPU)에서 돌리고, 오래 걸리니 케이스를 나눠 동시에 돌린다. API 키는 쓰지 않는다.
+name: 실제 버그 측정
+
+on:
+  workflow_dispatch:
+    inputs:
+      split:
+        description: 문제 묶음 (tune 고칠 때 보는 것, holdout 마지막에만 쓰는 것)
+        type: choice
+        options: [tune, holdout, all]
+        default: tune
+      kind:
+        description: bug 버그가 들어온 커밋, fixed 고친 커밋(잘못된 지적 세기)
+        type: choice
+        options: [bug, fixed]
+        default: bug
+      model:
+        description: Ollama 모델
+        default: gpt-oss:20b
+      shards:
+        description: 몇 개로 나눠 돌릴지
+        default: '10'
+      only:
+        description: 특정 케이스만 (쉼표로 구분, 비우면 전부)
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      shards: ${{ steps.shards.outputs.list }}
+    steps:
+      - id: shards
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: echo "list=$(python3 -c 'import json,os; print(json.dumps(list(range(1, int(os.environ["SHARDS"]) + 1))))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew bootJar -x test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: build/libs/*.jar
+          retention-days: 1
+
+  measure:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: review
+          POSTGRES_USER: review
+          POSTGRES_PASSWORD: review
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U review" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CHAT_MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v5
+        with:
+          name: app
+          path: app
+      - name: 케이스 받기
+        env:
+          SPLIT: ${{ inputs.split }}
+          KIND: ${{ inputs.kind }}
+          ONLY: ${{ inputs.only }}
+          SHARD: ${{ matrix.shard }}/${{ inputs.shards }}
+        run: |
+          python3 samples/tools/fetch_real_bugs.py --split "$SPLIT" --kind "$KIND" --only "$ONLY" --shard "$SHARD"
+          echo "EVAL_CASES_DIR=build/real-bugs/$SPLIT-$KIND" >> "$GITHUB_ENV"
+      - name: 모델 받기
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do ollama list > /dev/null 2>&1 && break; sleep 1; done
+          ollama pull bge-m3
+          ollama pull "$CHAT_MODEL"
+      - name: 측정
+        env:
+          TESTS_MODE: 'off'
+          EVAL_CASES_DIR: ${{ env.EVAL_CASES_DIR }}
+        run: java -Xmx2g -jar app/*.jar --spring.profiles.active=eval --eval.cases-dir="$EVAL_CASES_DIR"
+      - name: 결과
+        if: always()
+        run: |
+          cat eval-results/*.md >> "$GITHUB_STEP_SUMMARY" || true
+          sed 's/^/FINDINGS /' eval-results/*.jsonl || true
+          grep -ciE 'truncat' ollama.log || true
+          grep -iE 'truncat' ollama.log | head -5 || true
+          free -g; df -h / | tail -1

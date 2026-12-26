@@ -1,0 +1,1174 @@
+[
+  {
+    "id": "xxl-01",
+    "split": "tune",
+    "repo": "xuxueli/xxl-job",
+    "commit": "e305e463ecd5cd97e160169bff495cae7b8d8380",
+    "fix": "d75d28e4985ff384a5f4279fd2490e13bc209ab2",
+    "needs": "file",
+    "bug": "아직 안 끝난 작업은 handleTime 이 null 인데 그대로 날짜 형식으로 바꿔 NPE",
+    "answer": [
+      {
+        "path": "xxl-job-admin/src/main/java/com/xxl/job/admin/business/model/dto/XxlJobLogDTO.java",
+        "lines": [
+          "this.triggerTime = DateTool.formatDateTime(xxlJobLog.getTriggerTime());",
+          "this.handleTime = DateTool.formatDateTime(xxlJobLog.getHandleTime());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-01",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "57599e531f0ce6027fe7b44abcbc7c1670ff347a",
+    "fix": "406afbf59932a830cf1b7b7ecd53a92f737c66a5",
+    "needs": "diff",
+    "bug": "잘못된 % 문자가 든 경로를 URLDecoder.decode 하면 IllegalArgumentException 이 나 삭제 처리가 중단됨",
+    "answer": [
+      {
+        "path": "shenyu-sync-data-center/shenyu-sync-data-api/src/main/java/org/apache/shenyu/sync/data/core/AbstractPathDataSyncService.java",
+        "lines": [
+          "final String decodedPath = URLDecoder.decode(realPath, StandardCharsets.UTF_8);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-02",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "fb46e7d062c71d2419b53163986dbb381f733b68",
+    "fix": "b8a08018a63fac12e8f67ffff4e65deecfff94b7",
+    "needs": "diff",
+    "bug": "JSON 본문이 null 이면 readValue 가 null 을 돌려주고 Optional.of(null) 이 NPE",
+    "answer": [
+      {
+        "path": "shenyu-common/src/main/java/org/apache/shenyu/common/utils/JsonUtils.java",
+        "lines": [
+          "return Optional.of(MAPPER.readValue(json, mapType));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-03",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "c3da53c004709e2a9d638aba7e815ba582b167cb",
+    "fix": "e151c93e2fd3a600e9603dd8d5ad84290c1d80c8",
+    "needs": "diff",
+    "bug": "HttpClient 는 불변이라 runOn 이 돌려준 새 객체를 버리면 loopResources 설정이 적용되지 않음",
+    "answer": [
+      {
+        "path": "shenyu-spring-boot-starter/shenyu-spring-boot-starter-plugin/shenyu-spring-boot-starter-plugin-httpclient/src/main/java/org/apache/shenyu/springboot/starter/plugin/httpclient/HttpClientFactory.java",
+        "lines": [
+          "httpClient.runOn(loopResources);",
+          "httpClient.doOnConnected("
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-04",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "f4a22f9a29c0bc57757bd388a288d47f50a0f0d0",
+    "fix": "380afb5596a1a4ee2465fc06a8ebce3bc07f23b6",
+    "needs": "diff",
+    "bug": "쿼리 파라미터 이름·값을 인코딩하지 않고 붙여 &, = 같은 문자가 들어오면 URL 이 깨짐",
+    "answer": [
+      {
+        "path": "shenyu-sdk/shenyu-sdk-spring/src/main/java/org/apache/shenyu/sdk/spring/annotation/RequestParamParameterProcessor.java",
+        "lines": [
+          "urlResult.append(key).append(\"=\").append(value);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-05",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "37a37f89850a6365660c6abb48dc7a15cdeb1f12",
+    "fix": "15fc782f2fbf44f7ac1be2a316de4e539c6a7caa",
+    "needs": "diff",
+    "bug": "getQuery 는 디코딩된 값이라 인코딩된 쿼리를 다시 붙이면 다른 URL 이 됨",
+    "answer": [
+      {
+        "path": "shenyu-common/src/main/java/org/apache/shenyu/common/utils/UriUtils.java",
+        "lines": [
+          "String params = StringUtils.isEmpty(uri.getQuery()) ? \"\" : \"?\" + uri.getQuery();"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-06",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "bd71994b5d32db3eddf4146c6dfa19b6105987eb",
+    "fix": "2b8efeb55a8ab7875b1513000e99f5f2b93cd3b7",
+    "needs": "project",
+    "bug": "캐시 키는 metricName 인데 id 목록으로 지워서 캐시가 지워지지 않음",
+    "answer": [
+      {
+        "path": "shenyu-admin/src/main/java/org/apache/shenyu/admin/service/impl/ScaleRuleServiceImpl.java",
+        "lines": [
+          "runAfterCommit(() -> scaleRuleCache.removeRulesFromCache(ids));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-07",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "3b5f075449035de41a54315ec586f4d9ae54d6f2",
+    "fix": "fef2babd2ea1088c06aca43193c23947b6fd0583",
+    "needs": "diff",
+    "bug": "alertTime 이 아니라 alert 의 null 을 검사해서 날짜가 null 이면 format 에서 NPE",
+    "answer": [
+      {
+        "path": "shenyu-alert/src/main/java/org/apache/shenyu/alert/strategy/EmailAlertNotifyStrategy.java",
+        "lines": [
+          "if (Objects.isNull(alert)) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-08",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "83ab47bb681eb4ffad4191cc30116ef5e4a50fe4",
+    "fix": "e6f0c667f62148b44c5c61fe6811a4b9ea004fc1",
+    "needs": "diff",
+    "bug": "구독한 적 없는 topic 이면 get 이 null 이라 remove 에서 NPE",
+    "answer": [
+      {
+        "path": "shenyu-protocol/shenyu-protocol-mqtt/src/main/java/org/apache/shenyu/protocol/mqtt/repositories/SubscribeRepository.java",
+        "lines": [
+          "CompletableFuture.runAsync(() -> topics.parallelStream().forEach(topic -> TOPIC_CHANNEL_FACTORY.get(topic).remove(channel)));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-09",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "5cab6af1d209ce70219cee0a53813c607baf8942",
+    "fix": "5aa8aeffd378c26fb76697cd6552c149e4a6d253",
+    "needs": "diff",
+    "bug": "regex 에 { 가 없으면 indexOf 가 -1 이라 substring 이 예외, 있으면 첫 글자가 잘림",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-rewrite/src/main/java/org/apache/shenyu/plugin/rewrite/RewritePlugin.java",
+        "lines": [
+          "rewriteUri = rewriteHandle.getReplace().contains(\"{\")",
+          "rewriteUri.substring(rewriteHandle.getRegex().indexOf(\"{\") + 1))",
+          "PathMatchUtils.replaceAll(rewriteHandle.getReplace()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-10",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "b75e2224f70fb2968008b7fc9afb455c1c2bf52d",
+    "fix": "d4c85f237e9b5b8b4e5c4c40be9d740a8787173b",
+    "needs": "diff",
+    "bug": "pageSize 대신 currentPage 의 null 을 검사해서 pageSize 가 null 이면 NPE",
+    "answer": [
+      {
+        "path": "shenyu-admin/src/main/java/org/apache/shenyu/admin/model/page/PageParameter.java",
+        "lines": [
+          "this.pageSize = Objects.isNull(currentPage) || pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize;"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-11",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "1363524ad4a53b8f9c9f75a611ce1dae7c0eb8ee",
+    "fix": "ea4f1770676522e0f36ffd14b3c35ae9af0c212f",
+    "needs": "diff",
+    "bug": "응답 시각을 먼저 덮어쓴 뒤 읽어서 경과 시간이 늘 0",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-divide/src/main/java/org/apache/shenyu/plugin/divide/DividePlugin.java",
+        "lines": [
+          "upstream.setResponseStamp(now);",
+          "long stamp = upstream.getResponseStamp()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-12",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "40e91fe3f6c9b7b20a196b81dc1b17d20a983447",
+    "fix": "e5c1db9f826a535969a41777ee8fc111af687544",
+    "needs": "diff",
+    "bug": "스레드 안전하지 않은 SimpleDateFormat 을 필드로 공유",
+    "answer": [
+      {
+        "path": "shenyu-common/src/main/java/org/apache/shenyu/common/utils/GsonUtils.java",
+        "lines": [
+          "new SimpleDateFormat(\"yyyy-MM-dd HH:mm:ss\")",
+          "format.parse(",
+          "format.format("
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-13",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "7fc567510ebf15e3b7ae34d8009fcb4828f99558",
+    "fix": "f3fd88d6fc44ada465598efeca0a48943f078201",
+    "needs": "diff",
+    "bug": "containsKey 와 get 사이에 다른 스레드가 지우면 NPE",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-base/src/main/java/org/apache/shenyu/plugin/base/cache/MetaDataCache.java",
+        "lines": [
+          "if (META_DATA_MAP.containsKey(data.getId())) {",
+          "clean(META_DATA_MAP.get(data.getId()).getPath());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-14",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "d214bafcc8c43533febcdbb50aee9f9d48b1750c",
+    "fix": "118f8de790abbd086281c090b5957e832800bba9",
+    "needs": "diff",
+    "bug": "설정자 이름 오타(setIndeName)로 indexName 설정이 바인딩되지 않음",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-logging/shenyu-plugin-logging-elasticsearch/src/main/java/org/apache/shenyu/plugin/logging/elasticsearch/config/ElasticSearchLogCollectConfig.java",
+        "lines": [
+          "public void setIndeName(final String indexName) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-15",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "a098c3e422560d3c2937c932299c564cf1807a9a",
+    "fix": "f6d42e8ed597663df8062247e4f308b7d9152a11",
+    "needs": "file",
+    "bug": "namespace 가 비면 \"null:경로\" 로 저장돼 조회 키와 달라짐",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-dubbo/shenyu-plugin-apache-dubbo/src/main/java/org/apache/shenyu/plugin/apache/dubbo/cache/ApacheDubboConfigCache.java",
+        "lines": [
+          "cache.put(namespace + \":\" + metaData.getPath(), reference);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-16",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "0acf2784fa18e723d1f3e2f9e1686938d6f33b07",
+    "fix": "bc54fbda52750549526d4246e329843b6ecf904a",
+    "needs": "diff",
+    "bug": "ruleHandle 의 converter 가 null 이면 converter() 안에서 NPE",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-jwt/src/main/java/org/apache/shenyu/plugin/jwt/JwtPlugin.java",
+        "lines": [
+          "if (ruleHandle == null) {",
+          "converter(exchange, jwtBody, ruleHandle.getConverter())"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-17",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "56251b1f879963a4bf87be924fb464e79bcaf22a",
+    "fix": "782867187a76f8a273ccc8029e53e3db3f23eb6b",
+    "needs": "diff",
+    "bug": "본문이 비면 flatMap 이 실행되지 않아 다음 플러그인으로 넘어가지 않고 빈 응답",
+    "answer": [
+      {
+        "path": "shenyu-plugin/shenyu-plugin-base/src/main/java/org/apache/shenyu/plugin/base/ParamTransformPlugin.java",
+        "lines": [
+          "exchange.getAttributes().put(Constants.PARAM_TRANSFORM, resolveBodyFromRequest(body));",
+          "String param = resolveBodyFromRequest(map);",
+          "return Mono.from(serverHttpRequest.getBody()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shenyu-18",
+    "split": "tune",
+    "repo": "apache/shenyu",
+    "commit": "71897c0251123dedc7068e07753084273fab3707",
+    "fix": "73fdf36d8eeabf106740b7d918bf2c3cd2a07135",
+    "needs": "file",
+    "bug": "메타데이터 경로인데 APP_AUTH 그룹으로 구독함",
+    "answer": [
+      {
+        "path": "soul-sync-data-center/soul-sync-data-zookeeper/src/main/java/org/dromara/soul/sync/data/zookeeper/ZookeeperSyncDataService.java",
+        "lines": [
+          "subscribeChildChanges(ConfigGroupEnum.APP_AUTH, metaDataPath, childrenList);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-01",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "e9da2d29254d735d269c7765e8b91ed3e2ef8bc3",
+    "fix": "e8915c9c18eb96ebb6476f9711530f070c449249",
+    "needs": "diff",
+    "bug": "읽고 더해서 저장하는 방식이라 동시에 실행되면 횟수가 덜 올라감",
+    "answer": [
+      {
+        "path": "alerter/src/main/java/org/apache/hertzbeat/alert/reduce/AlarmSilenceReduce.java",
+        "lines": [
+          "int time = Optional.ofNullable(alertSilence.getTimes()).orElse(0);",
+          "alertSilence.setTimes(time + 1);",
+          "alertSilenceDao.save(alertSilence);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-02",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "d71b9aa048b90ee9aa257409c5632f2a14e0fa64",
+    "fix": "05898771098aafcfdd3acb60520a910e587f8757",
+    "needs": "diff",
+    "bug": "toUpperCase 에 Locale 이 없어 터키어 같은 환경에서 단위를 못 찾음",
+    "answer": [
+      {
+        "path": "collector/src/main/java/org/apache/hertzbeat/collector/dispatch/unit/impl/AbstractUnitConvert.java",
+        "lines": [
+          "Long multipleScale = unitMap.get(originUnit.toUpperCase());",
+          "Long divideScale = unitMap.get(newUnit.toUpperCase());",
+          "return convertedUnitEnumToMap.containsKey(unit.toUpperCase());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-03",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "7de4fd1cbf6dc2352fbb00caaa365cba16ee34d9",
+    "fix": "183243b4a8df8f9864f7b0916baeba96ae47e084",
+    "needs": "diff",
+    "bug": "공유하는 설정 객체의 URL 을 인코딩한 값으로 덮어써서 돌 때마다 이중 인코딩",
+    "answer": [
+      {
+        "path": "hertzbeat-collector/hertzbeat-collector-basic/src/main/java/org/apache/hertzbeat/collector/collect/sd/HttpSdCollectImpl.java",
+        "lines": [
+          "httpSdProtocol.setUrl("
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-04",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "2f5cfa9d5d0230d557f9523aa3f50cf8e4279405",
+    "fix": "6ec4958997206dee86ffea335354e744558bf407",
+    "needs": "diff",
+    "bug": "compression 설정이 없으면 null 로 바인딩돼 사용하는 곳에서 NPE",
+    "answer": [
+      {
+        "path": "hertzbeat-warehouse/src/main/java/org/apache/hertzbeat/warehouse/store/history/tsdb/vm/VictoriaMetricsProperties.java",
+        "lines": [
+          "Compression compression) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-05",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "2130be74e3e996b9dd8c131319a7b0290e883916",
+    "fix": "47e632a0889edae2ada7a893c31fcc724f7636e3",
+    "needs": "file",
+    "bug": "Byte 타입인 tag.getType() 이 null 이면 언박싱 NPE",
+    "answer": [
+      {
+        "path": "manager/src/main/java/org/dromara/hertzbeat/manager/service/impl/TagServiceImpl.java",
+        "lines": [
+          "List<Tag> tags = monitor.getTags().stream().filter(tag -> tag.getType() == (byte) 0).collect(Collectors.toList());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-06",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "ad1dad69d4fe6acbbf8abc72ce28ce3b843f9ca7",
+    "fix": "16cec10fa33c7efa1fa9bdf0ed42cd8bbdcf40be",
+    "needs": "diff",
+    "bug": "metrics 의 null 을 검사하기 전에 metrics.getPop3() 을 먼저 불러 NPE",
+    "answer": [
+      {
+        "path": "collector/src/main/java/org/dromara/hertzbeat/collector/collect/pop3/Pop3CollectImpl.java",
+        "lines": [
+          "Pop3Protocol pop3Protocol = metrics.getPop3();",
+          "if (metrics == null ||",
+          "validateParams(Metrics metrics)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-07",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "99afb2d93f13ebaa0af430a732716f4454eb226f",
+    "fix": "af692dded3cccf3f7d21f3a13507b3c35bacd864",
+    "needs": "diff",
+    "bug": "Boolean match 가 null 인 채 boolean 으로 반환돼 언박싱 NPE",
+    "answer": [
+      {
+        "path": "alerter/src/main/java/org/dromara/hertzbeat/alert/calculate/CalculateAlarm.java",
+        "lines": [
+          "return match;",
+          "Boolean match"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-08",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "65d8986f473a386f51f5eb07c3398021c2a179d3",
+    "fix": "23908241de5f6fc409e7f3e7df18f0b60a80e627",
+    "needs": "diff",
+    "bug": "tag 에 : 가 없으면 tagArr[1] 에서 배열 범위 오류",
+    "answer": [
+      {
+        "path": "manager/src/main/java/org/dromara/hertzbeat/manager/controller/MonitorsController.java",
+        "lines": [
+          "String tagValue = tagArr[1];"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-09",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "2f7940b23e995052345c2e91516b5c91d8646d08",
+    "fix": "6aa102049e6b1fc8b1a003e7424f28e61183b1be",
+    "needs": "project",
+    "bug": "내부 집합을 그대로 돌려줘 밖에서 돌면서 안에서 바뀌면 동시 수정 오류",
+    "answer": [
+      {
+        "path": "common/src/main/java/com/usthe/common/entity/job/Job.java",
+        "lines": [
+          "return priorMetrics.peek();"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hertzbeat-10",
+    "split": "tune",
+    "repo": "apache/hertzbeat",
+    "commit": "6a997c953db76ea0d5a4c43876807cf5d2411fdf",
+    "fix": "dc56738ae5019c769081a18aeb5472de891c639a",
+    "needs": "diff",
+    "bug": "밀리초 값을 초 단위인 setQueryTimeout 에 그대로 넘김",
+    "answer": [
+      {
+        "path": "collector/src/main/java/com/usthe/collector/collect/database/JdbcCommonCollect.java",
+        "lines": [
+          "int timeout = metrics.getJdbc().getTimeout().intValue();",
+          "statement.setQueryTimeout(timeout);"
+        ]
+      },
+      {
+        "path": "common/src/main/java/com/usthe/common/entity/job/protocol/JdbcProtocol.java",
+        "lines": [
+          "private Long timeout;"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "seatunnel-01",
+    "split": "tune",
+    "repo": "apache/seatunnel-web",
+    "commit": "f71a74a186ea397e9b7ed034b1a6cc3eec067298",
+    "fix": "0295d0f58d8248902a458db53f976ac33c4336aa",
+    "needs": "diff",
+    "bug": "복사 중 예외가 나면 스트림이 닫히지 않음",
+    "answer": [
+      {
+        "path": "waterdrop-core/src/main/java/io/github/interestinglab/waterdrop/utils/CompressionUtils.java",
+        "lines": [
+          "new GZIPInputStream(new FileInputStream(inputFile))",
+          "new FileOutputStream(outputFile)",
+          "in.close();",
+          "out.close();",
+          "IOUtils.copy(in, out)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "apollo-01",
+    "split": "holdout",
+    "repo": "apolloconfig/apollo",
+    "commit": "2b31ac6d6b63c2a22559ff14e5ea2ea5204dc7dc",
+    "fix": "0d483cada192c15f3106cc7f4530e6523ea138b6",
+    "needs": "diff",
+    "bug": "부모 네임스페이스 한도를 구하면서 parentNamespace 대신 grayNamespace 를 넘김",
+    "answer": [
+      {
+        "path": "apollo-biz/src/main/java/com/ctrip/framework/apollo/biz/service/ItemService.java",
+        "lines": [
+          "int parentLimit = getItemValueLengthLimit(grayNamespace);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "halo-01",
+    "split": "holdout",
+    "repo": "halo-dev/halo",
+    "commit": "ec5c70f951bc754fdf14c04a9cb427a621672c61",
+    "fix": "8d9b2e6ee7d8dacc64d66a6f246ffd390b9fce9e",
+    "needs": "diff",
+    "bug": "cache 뒤에 doFinally 를 붙여 구독할 때마다 지워짐, 중복 방지가 안 됨",
+    "answer": [
+      {
+        "path": "application/src/main/java/run/halo/app/core/attachment/impl/ThumbnailServiceImpl.java",
+        "lines": [
+          ".doFinally(signalType -> ongoingTasks.remove(cacheKey)));",
+          ".cache()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "halo-02",
+    "split": "holdout",
+    "repo": "halo-dev/halo",
+    "commit": "5707f295f127076b03189e6caba0fefc3f18fc7f",
+    "fix": "01104388549044015ec8caf52f2739a5961f7aa6",
+    "needs": "diff",
+    "bug": "configMapName 이 null 이면 equals 에서 NPE",
+    "answer": [
+      {
+        "path": "application/src/main/java/run/halo/app/plugin/DefaultReactiveSettingFetcher.java",
+        "lines": [
+          "extension -> configMapName.equals(extension.getMetadata().getName());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "halo-03",
+    "split": "holdout",
+    "repo": "halo-dev/halo",
+    "commit": "5c115563e01c65d2f22329f7987aa04ba163fa4d",
+    "fix": "84f413d18a479405ab04d883e6a53abc07b1170b",
+    "needs": "diff",
+    "bug": "플러그인 이름 없이 버전만 이어 붙여 서로 다른 조합이 같은 해시가 됨",
+    "answer": [
+      {
+        "path": "application/src/main/java/run/halo/app/core/extension/service/impl/PluginServiceImpl.java",
+        "lines": [
+          ".map(pluginWrapper -> pluginWrapper.getDescriptor().getVersion())"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-01",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "fd59f0bb326899f7298a33b01e271070ceba112c",
+    "fix": "2e441b23908a22fb3e5ad4f42021e25a109bf652",
+    "needs": "file",
+    "bug": "Integer 를 != 로 비교해서 127 을 넘는 사용자는 본인도 권한 오류",
+    "answer": [
+      {
+        "path": "dolphinscheduler-api/src/main/java/org/apache/dolphinscheduler/api/service/impl/AccessTokenServiceImpl.java",
+        "lines": [
+          "if (loginUser.getUserType().equals(UserType.GENERAL_USER) && loginUser.getId() != userId) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-02",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "ace0860d3d38aed8d5d51805a7c4cfa8a70bf32c",
+    "fix": "0250417c6f961cb832190bbfaa825d9e1ccf2bf1",
+    "needs": "diff",
+    "bug": "InterruptedException 이 아닌 모든 예외에서 interrupt() 를 불러 워커 스레드가 중단 상태로 남음",
+    "answer": [
+      {
+        "path": "dolphinscheduler-task-plugin/dolphinscheduler-task-dinky/src/main/java/org/apache/dolphinscheduler/plugin/task/dinky/DinkyTask.java",
+        "lines": [
+          "Thread.currentThread().interrupt();"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-03",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "b11431db9565093a766e27dc12240a27e44f2f4c",
+    "fix": "386fc0ace2955bfcf0151729a484496e1bdd93e6",
+    "needs": "diff",
+    "bug": "여러 스레드가 쓰는 static HashMap",
+    "answer": [
+      {
+        "path": "dolphinscheduler-datasource-plugin/dolphinscheduler-datasource-hive/src/main/java/org/apache/dolphinscheduler/plugin/datasource/hive/security/UserGroupInformationFactory.java",
+        "lines": [
+          "private static final Map<String, UserGroupInformation> userGroupInformationMap = new HashMap<>();",
+          "currentLoginTimesMap = new HashMap"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-04",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "3af4d765c254b1ef72d1d3aeefd9b4a427cb281d",
+    "fix": "fba59981d41f0c078e409fcf3a036f138dd686d6",
+    "needs": "file",
+    "bug": "dag 에 없는 노드면 getNode 가 null 이라 NPE",
+    "answer": [
+      {
+        "path": "dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/runner/WorkflowExecuteThread.java",
+        "lines": [
+          "List<String> depCodeList = taskNode.getDepList();",
+          "for (String depsNode : depCodeList) {",
+          "taskNode.getDepList()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-05",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "09657d8576cd04d7008f78c295c872f7b4a9c5c3",
+    "fix": "923f3f38e3271d7f1d22b3abc3497cecb6957e4a",
+    "needs": "diff",
+    "bug": "이미 끝까지 읽은 ResultSet 에 next() 를 다시 불러 일부 드라이버에서 예외",
+    "answer": [
+      {
+        "path": "dolphinscheduler-task-plugin/dolphinscheduler-task-sql/src/main/java/org/apache/dolphinscheduler/plugin/task/sql/SqlTask.java",
+        "lines": [
+          "if (resultSet.next()) {",
+          "String log = String.format(\"sql result limit : %d exceeding results are filtered\", limit);",
+          "resultJSONArray.add(JSONUtils.toJsonNode(log));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-06",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "0c2b065db0f8e496e180423ac5ff8dc0f67e773d",
+    "fix": "242b5dd5b61a86c8a2baeb291d4def4d9fb07b26",
+    "needs": "diff",
+    "bug": "post_task 를 봐야 할 조건에 pre_task 조건을 똑같이 한 번 더 씀",
+    "answer": [
+      {
+        "path": "dolphinscheduler-dao/src/main/resources/org/apache/dolphinscheduler/dao/mapper/ProcessDefinitionMapper.xml",
+        "lines": [
+          "or  (ptr.pre_task_code=td.code and ptr.pre_task_version=td.version)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-07",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "d52a83bfcf27ac1d226f6644d29fc1909e555b6e",
+    "fix": "59daf3c837c4f9ef99d0f67044cd8129ee30a547",
+    "needs": "diff",
+    "bug": "toString() 에 문자셋이 없어 서버 기본 인코딩에 따라 한글이 깨짐",
+    "answer": [
+      {
+        "path": "dolphinscheduler-common/src/main/java/org/apache/dolphinscheduler/common/utils/FileUtils.java",
+        "lines": [
+          "return output.toString();"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-08",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "6f2667bf1aab2715cfd734a5a694d2b2fd0adcc9",
+    "fix": "397c78149c3eb0aad10b6cacd82e82013d4b7dbd",
+    "needs": "file",
+    "bug": "UdfFunc 가 아니라 일반 JSON 객체로 돌려줘 키를 쓸 때 ClassCastException",
+    "answer": [
+      {
+        "path": "dolphinscheduler-dao/src/main/java/org/apache/dolphinscheduler/dao/entity/UdfFunc.java",
+        "lines": [
+          "return JSONUtils.parseObject(key);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-09",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "d7b393620552be1216feded973333718c4440efa",
+    "fix": "9d6ad4d8837e9b83efb0c199afbf90f19dc37022",
+    "needs": "diff",
+    "bug": "datetime 파라미터가 없으면 null 을 날짜로 파싱해 cronTime 이 null",
+    "answer": [
+      {
+        "path": "dolphinscheduler-common/src/main/java/org/apache/dolphinscheduler/common/utils/ParameterUtils.java",
+        "lines": [
+          "parameterMap.get(Constants.PARAMETER_DATETIME)",
+          "if (parameterMap != null && !parameterMap.isEmpty())"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dolphinscheduler-10",
+    "split": "holdout",
+    "repo": "apache/dolphinscheduler",
+    "commit": "88b022cb571c76bf6687998bde30d7608f19e1a8",
+    "fix": "2ec9943f647d4e58c32d64278fe419ca9a71f4a5",
+    "needs": "file",
+    "bug": "다른 메서드와 달리 getTasksPath(key) 로 바꾸지 않고 key 를 그대로 경로로 씀",
+    "answer": [
+      {
+        "path": "dolphinscheduler-common/src/main/java/org/apache/dolphinscheduler/common/queue/TaskQueueZkImpl.java",
+        "lines": [
+          "return zookeeperOperator.hasChildren(key);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fineract-01",
+    "split": "holdout",
+    "repo": "apache/fineract",
+    "commit": "767c66f2454b331143f545e6f9b369d80d884367",
+    "fix": "50329c7ffe9cb8586d1fdbebe8f54aced207ed1c",
+    "needs": "file",
+    "bug": "원금만 재예치하는 경우에도 이자까지 포함한 잔액 전체로 재예치",
+    "answer": [
+      {
+        "path": "fineract-provider/src/main/java/org/apache/fineract/portfolio/savings/domain/DepositAccountDomainServiceJpa.java",
+        "lines": [
+          "FixedDepositAccount reinvestedDeposit = account.reInvest(account.getAccountBalance(), externalId);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fineract-02",
+    "split": "holdout",
+    "repo": "apache/fineract",
+    "commit": "1f00bb6d33284c5bc6d974ecbf7eb00938d400fe",
+    "fix": "806ee6979868759d1e86b069dfe19bd7eeb9d78f",
+    "needs": "diff",
+    "bug": "연체 구간을 못 찾았는데 FundNotFoundException 을 던짐",
+    "answer": [
+      {
+        "path": "fineract-provider/src/main/java/org/apache/fineract/portfolio/loanproduct/service/LoanProductWritePlatformServiceJpaRepositoryImpl.java",
+        "lines": [
+          ".orElseThrow(() -> new FundNotFoundException(delinquencyBucketId));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-01",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "644bc0c64799e68c427a797b6d49aa62d6874d38",
+    "fix": "6f7554231515d2554ac8ca96f2ed8ca5113b6658",
+    "needs": "diff",
+    "bug": "합계를 int 로 바꿔 21억을 넘으면 값이 잘림",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/cf/ctx/state/SimpleCalculatedFieldState.java",
+        "lines": [
+          "return TbUtils.toInt(expressionResult);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-02",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "b35ce062a79167dfac2129a40ddd0b0d3f005dbd",
+    "fix": "5dff45403891d9882421c644ab4b08b500270b44",
+    "needs": "file",
+    "bug": "파티션이 비면 기다리지 않고 바로 돌아와 소비 루프가 CPU 를 계속 씀",
+    "answer": [
+      {
+        "path": "common/queue/src/main/java/org/thingsboard/server/queue/common/AbstractTbQueueConsumerTemplate.java",
+        "lines": [
+          "records = partitions.isEmpty() ? emptyList() : doPoll(durationInMillis);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-03",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "e46374ee3c507a4974403b6c5f12efa6ccbbbc46",
+    "fix": "d68d89d26e86b0fb69915dcdf09ae0243610b413",
+    "needs": "diff",
+    "bug": "isEmpty 조건이 뒤집혀서 지울 항목이 있을 때 아무것도 안 지움",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/solutions/DefaultSolutionService.java",
+        "lines": [
+          "if (descriptor.getCreatedEntityIds() != null && descriptor.getCreatedEntityIds().isEmpty()) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-04",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "e9f5fd27066f2bfeaf1316d70d83d59c7e52a0cf",
+    "fix": "f398a81a429f1163107ace6c2e85d7aa13034445",
+    "needs": "diff",
+    "bug": "만료된 키면 get 이 null 이라 deserializeReg 에서 NPE",
+    "answer": [
+      {
+        "path": "common/transport/lwm2m/src/main/java/org/thingsboard/server/transport/lwm2m/server/store/TbLwM2mRedisRegistrationStore.java",
+        "lines": [
+          "Registration r = deserializeReg(connection.get(toEndpointKey(endpoint)));"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-05",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "f48b8752d225e31f85b2acd745c8d5babc21bc0d",
+    "fix": "4fd82242341b3f0e074ce5dee859dc4cfdf8904c",
+    "needs": "diff",
+    "bug": "첫 항목이 맞지 않으면 나머지를 보지 않고 바로 false 를 반환",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/cf/DefaultCalculatedFieldQueueService.java",
+        "lines": [
+          "return false;"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-06",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "76f33663c97efa3e9e9267922d84768f91594107",
+    "fix": "23c8c0be4ea65efbed150d5321e2fb1f30dac0a2",
+    "needs": "diff",
+    "bug": "protobuf setter 에 null 을 넣어 NPE",
+    "answer": [
+      {
+        "path": "common/proto/src/main/java/org/thingsboard/server/common/util/ProtoUtils.java",
+        "lines": [
+          ".setAdditionalInfo(msg.getMsg().getAdditionalInfo());",
+          "toDeviceRpcRequestMsg.getPersisted(), toDeviceRpcRequestMsg.hasRetries() ? toDeviceRpcRequestMsg.getRetries() : null, toDeviceRpcRequestMsg.getAdditionalInfo());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-07",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "ad0e7fbcbc27da9ac1e8570274467156e3835c50",
+    "fix": "434625c47df6257a5d77ec09cebb6a1c01d59f60",
+    "needs": "diff",
+    "bug": "checkNotNull 이 예외를 던져서 바로 아래 ofNullable 처리가 소용없음, 앱이 없으면 404",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/controller/MobileAppController.java",
+        "lines": [
+          "checkNotNull(mobileAppService",
+          "Optional.ofNullable(mobileApp).map(MobileApp::getStoreInfo)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-08",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "91d0f1dd1d7ca485cebd35b98b9c9f6e305ebf8b",
+    "fix": "6b99fb917a2fd5ec177c5f2258ba461711a39a04",
+    "needs": "file",
+    "bug": "Boolean getGateway() 가 null 이면 언박싱 NPE",
+    "answer": [
+      {
+        "path": "dao/src/main/java/org/thingsboard/server/dao/device/DeviceServiceImpl.java",
+        "lines": [
+          "if (provisionRequest.getGateway()) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-09",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "51e7549b58428bef1540d80b715c687a66c4ec37",
+    "fix": "ad99379f9025a9a1efe1d3323e93f09a26260335",
+    "needs": "diff",
+    "bug": "시간 제한 없는 latch.await() 라 응답이 안 오면 스레드가 영원히 멈춤",
+    "answer": [
+      {
+        "path": "common/transport/lwm2m/src/main/java/org/thingsboard/server/transport/lwm2m/server/uplink/DefaultLwM2MUplinkMsgHandler.java",
+        "lines": [
+          "latch.await();"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-10",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "82f89de36517ade60ca9db47937ac3b4d28d5ac1",
+    "fix": "8ba9c7d944c9e5b0e61a4dad393e40057968e5e2",
+    "needs": "diff",
+    "bug": "getMessage() 나 Boolean 설정이 null 이면 NPE",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/exception/ThingsboardErrorResponseHandler.java",
+        "lines": [
+          "authenticationException.getMessage().isEmpty()"
+        ]
+      },
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/security/system/DefaultSystemSecurityService.java",
+        "lines": [
+          "passwordPolicy.getForceUserToResetPasswordIfNotValid()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-11",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "bf6745274df129087812643842adfc984b273918",
+    "fix": "e3b9099bb16f780914aaf973af40e334020e9448",
+    "needs": "diff",
+    "bug": "쿠키 값을 그대로 Java 역직렬화해 원격 코드 실행 위험",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/security/auth/oauth2/CookieUtils.java",
+        "lines": [
+          "SerializationUtils.deserialize(",
+          "Base64.getUrlDecoder().decode(cookie.getValue())"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-12",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "0858d43759a7f92e8e36cc602856f65c58d9f432",
+    "fix": "0f66c5901b4285352bb7ff374a944b1b5d77e333",
+    "needs": "file",
+    "bug": "밀리초를 쓰는 곳에 초 단위 기본값을 넣음",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/state/DefaultDeviceStateService.java",
+        "lines": [
+          "inactivityTimeout = defaultInactivityTimeoutInSec;"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-13",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "53e7ead94cafaef58b34774c52e4994ed466225f",
+    "fix": "bd05d35f733a7043107eac5e19fa0ae99b21fd32",
+    "needs": "diff",
+    "bug": "scriptLang 이 null 이면 switch 에서 NPE",
+    "answer": [
+      {
+        "path": "rule-engine/rule-engine-components/src/main/java/org/thingsboard/rule/engine/action/TbLogNode.java",
+        "lines": [
+          "switch (conf.getScriptLang()) {",
+          "case JS: return defaultConfig.getJsScript().equals(conf.getJsScript());",
+          "case TBEL: return defaultConfig.getTbelScript().equals(conf.getTbelScript());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-14",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "b7c68d7cfbd5d54f29a2a92442de1a6a68142159",
+    "fix": "77e4ab6a5e8461b9d2325fcc33ffd2cdfc4a633c",
+    "needs": "file",
+    "bug": "JsonPath 결과가 문자열·숫자일 수 있는데 JsonNode 로 받아 ClassCastException",
+    "answer": [
+      {
+        "path": "rule-engine/rule-engine-components/src/main/java/org/thingsboard/rule/engine/transform/TbJsonPathNode.java",
+        "lines": [
+          "JsonNode jsonPathData = jsonPath.read(msg.getData(), this.configurationJsonPath);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-15",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "438ee3bb640d66d0f33253407b76385024076456",
+    "fix": "e190f253eb2fbf6aaeeaaa9db616b5406bc27332",
+    "needs": "diff",
+    "bug": "getCs() 같은 목록이 null 이면 NPE",
+    "answer": [
+      {
+        "path": "rule-engine/rule-engine-components/src/main/java/org/thingsboard/rule/engine/action/TbCopyAttributesToEntityViewNode.java",
+        "lines": [
+          "getAttributes().getCs()",
+          "getAttributes().getSs()",
+          "getAttributes().getSh()"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-16",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "0c3d1556daaba73d0c64fdf30c085fe465df499b",
+    "fix": "604f5b8d2590ec959e2b316f111a58608f4a5d4f",
+    "needs": "diff",
+    "bug": "다른 스레드가 바꾸는 맵의 values() 를 복사하지 않고 로그에 넘겨 동시 수정 오류",
+    "answer": [
+      {
+        "path": "application/src/main/java/org/thingsboard/server/service/edge/rpc/EdgeGrpcSession.java",
+        "lines": [
+          "Failed to deliver the batch: {}\", this.sessionId, sessionState"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-17",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "515dc983d3deff4e320eebd6219b6d378d04d24c",
+    "fix": "19b5c59034790060a0cb2b906064ebdfe01cd1f6",
+    "needs": "diff",
+    "bug": "실패했는지는 예외로 봐야 하는데 metadata 유무로 판단해 실패를 성공으로 처리",
+    "answer": [
+      {
+        "path": "rule-engine/rule-engine-components/src/main/java/org/thingsboard/rule/engine/kafka/TbKafkaNode.java",
+        "lines": [
+          "if (metadata != null) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-18",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "77c080f82b60e44a68a4f9da3814c86aac797944",
+    "fix": "eb8f115c6949a25c678449629c702fc5f51bdef7",
+    "needs": "file",
+    "bug": "이름으로 만든 캐시만 지우고 id 로 만든 캐시는 남음",
+    "answer": [
+      {
+        "path": "dao/src/main/java/org/thingsboard/server/dao/device/DeviceServiceImpl.java",
+        "lines": [
+          "@CacheEvict(cacheNames = DEVICE_CACHE, key = \"{#device.tenantId, #device.name}\")"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-19",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "eb3cc332d187464bbe296ef5ee8ebb81ca5be85e",
+    "fix": "9d359a8047daace17d037cd0af526771ae680bab",
+    "needs": "diff",
+    "bug": "UUID 의 long 은 음수일 수 있는데 > 0 으로 검사해 절반이 무시됨",
+    "answer": [
+      {
+        "path": "common/transport/transport-api/src/main/java/org/thingsboard/server/common/transport/service/DefaultTransportService.java",
+        "lines": [
+          "if (sessionInfo.getGwSessionIdMSB() > 0 &&",
+          "sessionInfo.getGwSessionIdLSB() > 0) {"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thingsboard-20",
+    "split": "holdout",
+    "repo": "thingsboard/thingsboard",
+    "commit": "31b06fefdd17d30307888768ee7bcb29df5cc6da",
+    "fix": "67fa64d448262188cbea6f7b75e04477a00734cf",
+    "needs": "diff",
+    "bug": "getAdditionalInfo() 가 null 이면 isNull() 호출에서 NPE",
+    "answer": [
+      {
+        "path": "dao/src/main/java/org/thingsboard/server/dao/sql/relation/AbstractRelationInsertRepository.java",
+        "lines": [
+          "if (entity.getAdditionalInfo().isNull()) {"
+        ]
+      }
+    ]
+  }
+]

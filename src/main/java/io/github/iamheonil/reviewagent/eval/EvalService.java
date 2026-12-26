@@ -263,7 +263,7 @@ public class EvalService {
                     .flatMap(m -> linesMatching(diff, e.path(), m).stream())
                     .collect(Collectors.toSet());
             List<Finding> hits = unmatched.stream()
-                    .filter(f -> f.ruleId().equals(e.ruleId()) && f.path().equals(e.path()) && lines.contains(f.line()))
+                    .filter(f -> matches(e, lines, f))
                     .toList();
             if (!hits.isEmpty()) {
                 tp++;
@@ -291,7 +291,21 @@ public class EvalService {
         Map<String, Long> tiers = judged.routes().values().stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
         return new CaseResult(c, tp, missed.size(), wrong.size(), missed, wrong, verified.dropped().size(),
                 testCheck, ms, tiers, error, retrievedRules, judged.failedFiles().size(), judged.findings().size(),
-                diff.files().size(), duplicates);
+                diff.files().size(), duplicates, verified.kept(), verified.dropped());
+    }
+
+    /** 실제 버그 케이스의 정답 표시. 어느 규칙으로 짚었든 버그가 난 줄 근처면 맞힌 것으로 본다. */
+    static final String BUG = "BUG";
+    /** 버그는 여러 줄에 걸쳐 있어 옆줄을 짚기도 한다. 이만큼 떨어진 줄까지 맞힌 것으로 본다 */
+    static final int BUG_LINE_TOLERANCE = 3;
+
+    static boolean matches(EvalCase.Expected e, Set<Integer> lines, Finding f) {
+        if (!f.path().equals(e.path())) {
+            return false;
+        }
+        return BUG.equals(e.ruleId())
+                ? lines.stream().anyMatch(l -> Math.abs(l - f.line()) <= BUG_LINE_TOLERANCE)
+                : f.ruleId().equals(e.ruleId()) && lines.contains(f.line());
     }
 
     /** 놓친 이유: 그 파일 판정이 실패했나, 정답 규칙이 검색 후보에 없었나(RAG 쪽), 후보에 있었는데 AI 가 안 짚었나(판정 쪽) */
@@ -299,6 +313,9 @@ public class EvalService {
                              Map<String, List<io.github.iamheonil.reviewagent.rules.Rule>> retrieved) {
         if (judged.failedFiles().contains(e.path())) {
             return MISS_JUDGE_FAILED;
+        }
+        if (BUG.equals(e.ruleId())) {
+            return MISS_NOT_FLAGGED;   // 버그는 규칙 검색과 상관없다
         }
         boolean found = retrieved.getOrDefault(e.path(), List.of()).stream().anyMatch(r -> r.id().equals(e.ruleId()));
         return found ? MISS_NOT_FLAGGED : MISS_NOT_RETRIEVED;
@@ -368,10 +385,29 @@ public class EvalService {
             Files.createDirectories(outputDir);
             Path file = outputDir.resolve("eval-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".md");
             Files.writeString(file, md.toString(), StandardCharsets.UTF_8);
+            writeFindings(results, Path.of(file.toString().replace(".md", ".jsonl")));
             return file;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** 표에는 개수만 있어서, 지적 내용까지 케이스마다 한 줄 JSON 으로 남긴다. 맞힌 지적의 설명이 맞는지 사람이 읽어 볼 때 쓴다. */
+    private void writeFindings(List<CaseResult> results, Path file) throws IOException {
+        List<String> lines = results.stream().map(r -> {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", r.evalCase().id());
+            m.put("tp", r.tp());
+            m.put("missed", r.missed());
+            m.put("judgeFailures", r.judgeFailures());
+            m.put("files", r.files());
+            m.put("ms", r.ms());
+            m.put("error", r.error());
+            m.put("kept", r.kept());
+            m.put("dropped", r.droppedFindings());
+            return jsonMapper.writeValueAsString(m);
+        }).toList();
+        Files.write(file, lines, StandardCharsets.UTF_8);
     }
 
     private static String abbreviate200(String s) {
@@ -470,7 +506,8 @@ public class EvalService {
      */
     record CaseResult(EvalCase evalCase, int tp, int fn, int fp, List<String> missed, List<String> wrong, int dropped,
                       String testCheck, long ms, Map<String, Long> tiers, String error,
-                      int retrievedRules, int judgeFailures, int rawFindings, int files, int duplicates) {
+                      int retrievedRules, int judgeFailures, int rawFindings, int files, int duplicates,
+                      List<Finding> kept, List<Finding> droppedFindings) {
     }
 
 }
