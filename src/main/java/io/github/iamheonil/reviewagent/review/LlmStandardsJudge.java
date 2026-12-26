@@ -44,7 +44,7 @@ public class LlmStandardsJudge implements StandardsJudge {
     static final int MAX_ATTEMPTS = 2;
     static final String RETRY_HINT = """
 
-            [주의] 앞선 답은 JSON 으로 읽을 수 없었다. 설명이나 코드 블록 없이 위 형식의 JSON 객체 하나만 답한다.
+            [주의] 앞선 답은 JSON 으로 읽을 수 없었다. 길게 생각하지 말고, 설명이나 코드 블록 없이 위 형식의 JSON 객체 하나만 답한다.
             위반이 없으면 {"findings": []} 로 답한다.
             """;
 
@@ -124,10 +124,11 @@ public class LlmStandardsJudge implements StandardsJudge {
         return output == null || output.findings() == null ? List.of() : output.findings();
     }
 
-    /** 그대로 읽어 보고, 안 되면 앞뒤 설명을 떼고 첫 '{' 부터 마지막 '}' 까지만 읽는다. 빈 답은 지적 없음. */
+    /** 그대로 읽어 보고, 안 되면 앞뒤 설명을 떼고 첫 '{' 부터 마지막 '}' 까지만 읽는다.
+     * 빈 답은 "지적 없음"이 아니라 실패다. 생각만 하다가 답 길이 상한에 걸리면 빈 답이 온다. */
     static <T> T parse(BeanOutputConverter<T> converter, String raw) {
         if (raw == null || raw.isBlank()) {
-            return null;
+            throw new IllegalStateException("빈 답");
         }
         try {
             return converter.convert(raw);

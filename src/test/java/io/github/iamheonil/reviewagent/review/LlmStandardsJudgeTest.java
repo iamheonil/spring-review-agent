@@ -39,7 +39,6 @@ class LlmStandardsJudgeTest {
                 + "\"message\":\"m\",\"suggestion\":\"s\"}]}\n이상입니다.";
         LlmStandardsJudge.Output out = LlmStandardsJudge.parse(converter, raw);
         assertThat(out.findings()).singleElement().satisfies(f -> assertThat(f.ruleId()).isEqualTo("CTRL-001"));
-        assertThat(LlmStandardsJudge.parse(converter, "  ")).isNull();
     }
 
     @Test
@@ -47,6 +46,8 @@ class LlmStandardsJudgeTest {
         var converter = new BeanOutputConverter<>(LlmStandardsJudge.Output.class);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> LlmStandardsJudge.parse(converter, "위반 없음"))
                 .isInstanceOf(RuntimeException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> LlmStandardsJudge.parse(converter, "  "))
+                .as("빈 답을 위반 없음으로 넘기지 않는다").hasMessage("빈 답");
     }
 
     @Test
