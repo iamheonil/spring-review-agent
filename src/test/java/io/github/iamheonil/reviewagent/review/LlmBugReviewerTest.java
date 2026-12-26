@@ -17,6 +17,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -47,11 +48,23 @@ class LlmBugReviewerTest {
                   {"line":17,"evidence":"x","trigger":"","result":"좋지 않다","fix":"-"}]}
                 """);
 
+        answers.add("{\"findings\":[]}");
+
         List<Finding> found = reviewer().find(VIEW, VIEW.file(), null);
 
         assertThat(found).containsExactly(new Finding("BUG", "src/main/java/a/Page.java", 17,
                 "page 는 있고 size 가 null → size 가 null 로 남는다", "size 를 검사"));
         assertThat(prompts.getFirst()).contains("private Integer size;").contains("- " + "        this.size = size == null");
+    }
+
+    @Test
+    void 두_번_중_한_번이_실패해도_찾은_것은_남기고_찾은_게_없으면_실패로_알린다() {
+        String one = "{\"findings\":[{\"line\":17,\"evidence\":\"x\",\"trigger\":\"t\",\"result\":\"r\",\"fix\":\"f\"}]}";
+        answers.addAll(List.of(one, "", ""));
+        assertThat(reviewer().find(VIEW, VIEW.file(), null)).hasSize(1);
+
+        answers.addAll(List.of("{\"findings\":[]}", "", ""));
+        assertThatThrownBy(() -> reviewer().find(VIEW, VIEW.file(), null)).hasMessageContaining("JSON 으로 읽지 못함");
     }
 
     @Test
@@ -72,10 +85,10 @@ class LlmBugReviewerTest {
     void 다시_물어서_맞다고_한_것만_확인된_것으로_본다() {
         Finding finding = new Finding("BUG", "src/main/java/a/Page.java", 17, "m", "s");
         CodeView view = CodeViewTest.view(CodeViewTest.SOURCE);
-        answers.add("{\"real\":true,\"assumption\":false,\"reason\":\"맞다\"}");
-        answers.add("{\"real\":false,\"assumption\":false,\"reason\":\"앞에서 막는다\"}");
+        answers.add("{\"real\":true,\"nullGuess\":false,\"reason\":\"맞다\"}");
+        answers.add("{\"real\":false,\"nullGuess\":false,\"reason\":\"앞에서 막는다\"}");
 
-        answers.add("{\"real\":true,\"assumption\":true,\"reason\":\"누가 null 을 넘기면\"}");
+        answers.add("{\"real\":true,\"nullGuess\":true,\"reason\":\"누가 null 을 넘기면\"}");
 
         LlmBugReviewer reviewer = reviewer();
         assertThat(reviewer.confirm(view, finding, null)).isTrue();

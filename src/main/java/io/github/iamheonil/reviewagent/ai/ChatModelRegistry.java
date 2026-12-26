@@ -45,9 +45,10 @@ public class ChatModelRegistry {
     /**
      * 로컬 Ollama 답을 기다리는 시간. GPU 없는 PC 에서 7B 모델은 파일 하나 판정에 몇 분씩 걸리고,
      * 처음 호출 때는 모델을 메모리에 올리는 시간도 든다. 따로 정하지 않으면 RestClient 가 클래스패스의
-     * reactor-netty 를 골라 읽기 대기 10초가 걸린다 (2026-12-07 노트북에서 ReadTimeoutException)
+     * reactor-netty 를 골라 읽기 대기 10초가 걸린다 (2026-12-07 노트북에서 ReadTimeoutException).
+     * 느린 서버는 1초에 3토큰밖에 못 써서 답 상한({@link #OLLAMA_MAX_ANSWER})까지 25분이 넘는다
      */
-    static final Duration OLLAMA_TIMEOUT = Duration.ofMinutes(15);
+    static final Duration OLLAMA_TIMEOUT = Duration.ofMinutes(30);
 
     /**
      * Ollama 에 한 번에 넣을 수 있는 길이(토큰). 따로 정하지 않으면 그래픽 메모리 24GB 미만에서는 4,096 이라,
@@ -140,7 +141,7 @@ public class ChatModelRegistry {
                             .build())
                     .options(OllamaChatOptions.builder().model(s.ollamaModel()).temperature(0.0)
                             .numCtx(OLLAMA_CONTEXT).numPredict(OLLAMA_MAX_ANSWER).build())
-                    // 기본은 실패할 때마다 10번까지 다시 보낸다. 15분 대기가 겹치면 파일 하나에 두 시간씩 걸렸다
+                    // 기본은 실패할 때마다 10번까지 다시 보낸다. 긴 대기가 겹치면 파일 하나에 두 시간씩 걸렸다
                     .retryTemplate(new RetryTemplate(RetryPolicy.withMaxRetries(ping ? 0 : MAX_RETRIES)))
                     // 모델이 없으면 첫 호출 때 받는다 (docker compose exec ollama ollama pull 과 같음)
                     .modelManagementOptions(ModelManagementOptions.builder()
