@@ -111,4 +111,20 @@ class LlmBugReviewerTest {
         assertThat(LlmBugReviewer.guessedNull(file, "alert.getDate()")).as("getter").isFalse();
         assertThat(LlmBugReviewer.guessedNull(file, "")).as("null 과 상관없는 지적").isFalse();
     }
+
+    @Test
+    void 다른_메서드의_인자_이름과_같다고_해서_인자_가정으로_보지_않는다() {
+        FileDiff file = new FileDiff("a/Log.java", Layer.SERVICE, List.of(
+                new DiffLine(1, true, "    Log(LogEntity e) {"),
+                new DiffLine(2, true, "        this.handleTime = format(e.getHandleTime());"),
+                new DiffLine(3, true, "    }"),
+                new DiffLine(4, true, "    void setHandleTime(Date handleTime) {"),
+                new DiffLine(5, true, "    }")));
+        CodeView view = new CodeView(file, List.of(new int[]{1, 3}, new int[]{4, 5}), List.of(), "");
+        answers.addAll(List.of("{\"real\":true,\"nullOf\":\"handleTime\",\"reason\":\"r\"}", "{\"objection\":\"NONE\",\"reason\":\"r\"}"));
+        assertThat(reviewer().confirm(view, new Finding("BUG", "a/Log.java", 2, "m", "s"), null)).isTrue();
+
+        answers.add("{\"real\":true,\"nullOf\":\"e\",\"reason\":\"r\"}");
+        assertThat(reviewer().confirm(view, new Finding("BUG", "a/Log.java", 2, "m", "s"), null)).isFalse();
+    }
 }
