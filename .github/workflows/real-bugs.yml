@@ -11,9 +11,9 @@ on:
         options: [tune, holdout, all]
         default: tune
       kind:
-        description: bug 버그가 들어온 커밋, fixed 고친 커밋(잘못된 지적 세기)
+        description: bug 버그가 들어온 커밋, fixed 고친 커밋(잘못된 지적 세기), confirm 재확인 단계만(tune)
         type: choice
-        options: [bug, fixed]
+        options: [bug, fixed, confirm]
         default: bug
       model:
         description: Ollama 모델
@@ -99,6 +99,13 @@ jobs:
           FOCUS: ${{ inputs.focus && '--focus' || '' }}
           SHARD: ${{ matrix.shard }}/${{ inputs.shards }}
         run: |
+          if [ "$KIND" = confirm ]; then
+            IDS=$(python3 -c 'import json; print(",".join({c["id"] for c in json.load(open("samples/real-bugs/confirm.json"))}))')
+            python3 samples/tools/fetch_real_bugs.py --kind bug --only "$IDS" --shard "$SHARD"
+            python3 samples/tools/fetch_real_bugs.py --kind fixed --only "$IDS" --shard "$SHARD"
+            echo "EVAL_CASES_DIR=build/real-bugs" >> "$GITHUB_ENV"
+            exit 0
+          fi
           python3 samples/tools/fetch_real_bugs.py --split "$SPLIT" --kind "$KIND" --only "$ONLY" --shard "$SHARD" $FOCUS
           echo "EVAL_CASES_DIR=build/real-bugs/$SPLIT-$KIND" >> "$GITHUB_ENV"
       - name: 모델 받기
@@ -116,7 +123,7 @@ jobs:
           TESTS_MODE: 'off'
           REVIEW_BUGS: ${{ inputs.bugs }}
           EVAL_CASES_DIR: ${{ env.EVAL_CASES_DIR }}
-        run: java -Xmx1500m -jar app/*.jar --spring.profiles.active=eval --eval.cases-dir="$EVAL_CASES_DIR"
+        run: java -Xmx1500m -jar app/*.jar --spring.profiles.active=${{ inputs.kind == 'confirm' && 'confirm' || 'eval' }} --eval.cases-dir="$EVAL_CASES_DIR"
       - name: 결과
         if: always()
         run: |

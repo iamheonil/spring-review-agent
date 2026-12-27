@@ -82,18 +82,33 @@ class LlmBugReviewerTest {
     }
 
     @Test
-    void 다시_물어서_맞다고_한_것만_확인된_것으로_본다() {
+    void 맞다고_하고_반박할_점도_없는_것만_확인된_것으로_본다() {
         Finding finding = new Finding("BUG", "src/main/java/a/Page.java", 17, "m", "s");
-        CodeView view = CodeViewTest.view(CodeViewTest.SOURCE);
-        answers.add("{\"real\":true,\"nullGuess\":false,\"reason\":\"맞다\"}");
-        answers.add("{\"real\":false,\"nullGuess\":false,\"reason\":\"앞에서 막는다\"}");
-
-        answers.add("{\"real\":true,\"nullGuess\":true,\"reason\":\"누가 null 을 넘기면\"}");
+        String real = "{\"real\":true,\"nullOf\":\"\",\"reason\":\"맞다\"}";
+        answers.addAll(List.of(
+                real, "{\"objection\":\"NONE\",\"reason\":\"고쳐야 한다\"}",
+                "{\"real\":false,\"nullOf\":\"\",\"reason\":\"앞에서 막는다\"}",
+                real, "{\"objection\":\"INTENDED\",\"reason\":\"일부러 그렇게 했다\"}"));
 
         LlmBugReviewer reviewer = reviewer();
-        assertThat(reviewer.confirm(view, finding, null)).isTrue();
-        assertThat(reviewer.confirm(view, finding, null)).isFalse();
-        assertThat(reviewer.confirm(view, finding, null)).as("근거 없는 가정").isFalse();
+        assertThat(reviewer.confirm(VIEW, finding, null)).isTrue();
+        assertThat(reviewer.confirm(VIEW, finding, null)).isFalse();
+        assertThat(reviewer.confirm(VIEW, finding, null)).as("의도한 동작").isFalse();
         assertThat(prompts.getFirst()).contains("[지적] L17");
+        assertThat(answers).isEmpty();
+    }
+
+    @Test
+    void 인자가_null_일_거라는_지적은_코드에_null_을_생각한_흔적이_있을_때만_남긴다() {
+        FileDiff file = new FileDiff("a/A.java", Layer.SERVICE, List.of(
+                new DiffLine(1, false, "    void send(final Alert alert, List<String> ids, Integer size, Metrics metrics) {"),
+                new DiffLine(2, true, "        format(alert.getDate());"),
+                new DiffLine(3, true, "        if (metrics == null) {")));
+        assertThat(LlmBugReviewer.guessedNull(file, "alert")).isTrue();
+        assertThat(LlmBugReviewer.guessedNull(file, "ids")).isTrue();
+        assertThat(LlmBugReviewer.guessedNull(file, "size")).as("박싱 타입").isFalse();
+        assertThat(LlmBugReviewer.guessedNull(file, "metrics")).as("null 을 검사한다").isFalse();
+        assertThat(LlmBugReviewer.guessedNull(file, "alert.getDate()")).as("getter").isFalse();
+        assertThat(LlmBugReviewer.guessedNull(file, "")).as("null 과 상관없는 지적").isFalse();
     }
 }

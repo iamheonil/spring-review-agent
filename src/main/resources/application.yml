@@ -116,11 +116,11 @@ management:
         include: health,info
 
 ---
-# eval 프로필: samples/cases 를 실제 모델로 돌려 측정표를 만든다
+# eval 프로필: samples/cases 를 실제 모델로 돌려 측정표를 만든다. confirm 프로필: 버그 재확인만 따로 잰다
 spring:
   config:
     activate:
-      on-profile: eval
+      on-profile: eval | confirm
   main:
     web-application-type: none
 review:
