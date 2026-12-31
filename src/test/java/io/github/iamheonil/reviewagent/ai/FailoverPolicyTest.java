@@ -46,6 +46,14 @@ class FailoverPolicyTest {
     }
 
     @Test
+    void Gemini가_겉_문구로_감싼_서버_오류는_안쪽_이유를_보여준다() {
+        var v = FailoverPolicy.classify(new RuntimeException("Failed to generate content",
+                new StatusException(503, "503 . This model is currently experiencing high demand.")));
+        assertThat(v.kind()).isEqualTo(FailoverPolicy.Kind.UNAVAILABLE);
+        assertThat(v.reason()).isEqualTo("503 . This model is currently experiencing high demand.");
+    }
+
+    @Test
     void 인증_실패와_서버_장애는_넘어가고_잘못된_요청은_넘어가지_않는다() {
         assertThat(FailoverPolicy.classify(new StatusException(401, "invalid x-api-key")).kind()).isEqualTo(FailoverPolicy.Kind.AUTH);
         assertThat(FailoverPolicy.classify(new StatusException(529, "Overloaded")).kind()).isEqualTo(FailoverPolicy.Kind.UNAVAILABLE);

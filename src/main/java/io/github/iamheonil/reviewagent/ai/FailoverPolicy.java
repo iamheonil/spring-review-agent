@@ -159,9 +159,11 @@ final class FailoverPolicy {
     }
 
     private static String firstLine(Throwable e) {
+        // Spring AI 의 Gemini 연결은 진짜 이유(503 등)를 안쪽 예외에 두고 겉에는 "Failed to generate content" 만 남긴다
         Throwable t = e;
         String m = t.getMessage();
-        while ((m == null || m.isBlank()) && t.getCause() != null && t.getCause() != t) {
+        while ((m == null || m.isBlank() || m.equals("Failed to generate content"))
+                && t.getCause() != null && t.getCause() != t) {
             t = t.getCause();
             m = t.getMessage();
         }

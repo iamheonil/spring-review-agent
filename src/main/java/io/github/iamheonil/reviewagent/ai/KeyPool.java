@@ -261,7 +261,7 @@ public class KeyPool {
             try {
                 ChatResponse res = model.call(adapt(prompt, model, e, override));
                 Usage u = res.getMetadata() == null ? null : res.getMetadata().getUsage();
-                record(e, true, false, u == null ? 0 : nz(u.getPromptTokens()), u == null ? 0 : nz(u.getCompletionTokens()));
+                record(e, true, false, u == null ? 0 : nz(u.getPromptTokens()), u == null ? 0 : outputTokens(u));
                 Map<String, Integer> track = TRACK.get();
                 if (track != null) {
                     track.merge(e.primary() ? PRIMARY_LABEL : e.label() + " (" + e.model() + ")", 1, Integer::sum);
@@ -362,6 +362,11 @@ public class KeyPool {
         StringBuilder sb = new StringBuilder();
         m.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : ", ").append(k).append(' ').append(v).append("회"));
         return sb.toString();
+    }
+
+    /** Gemini 는 생각에 쓴 토큰을 답 토큰에서 빼고 준다. 요금은 둘 다 내니 전체에서 입력을 뺀 값과 비교해 큰 쪽을 쓴다 */
+    static long outputTokens(Usage u) {
+        return Math.max(nz(u.getCompletionTokens()), nz(u.getTotalTokens()) - nz(u.getPromptTokens()));
     }
 
     private static long nz(Integer v) {

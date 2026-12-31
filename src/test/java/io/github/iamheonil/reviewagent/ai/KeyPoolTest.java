@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -257,6 +258,12 @@ class KeyPoolTest {
 
         assertThat(ask()).isEqualTo("sk-spare");
         verify(repo).record(eq("key:1"), eq(true), anyBoolean(), anyLong(), anyLong());
+    }
+
+    @Test
+    void 출력_토큰에는_생각에_쓴_토큰도_넣는다() {
+        assertThat(KeyPool.outputTokens(new DefaultUsage(1000, 136, 5136))).isEqualTo(4136);
+        assertThat(KeyPool.outputTokens(new DefaultUsage(1000, 136))).isEqualTo(136);
     }
 
     @Test
