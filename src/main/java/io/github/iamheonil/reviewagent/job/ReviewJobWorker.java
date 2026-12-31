@@ -80,7 +80,8 @@ public class ReviewJobWorker {
         } catch (SupersededException e) {
             log.info("작업 {} 멈춤: {}", job.id(), e.getMessage());
             jobs.markSuperseded(job, e.getMessage());
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            // 메모리 부족(Error)도 실패로 남긴다. 안 남기면 RUNNING 인 채로 있다가 10분마다 끝없이 다시 돈다
             log.warn("작업 {} 실패 (시도 {}/{}): {}", job.id(), job.attempts(), properties.maxAttempts(), e.toString());
             jobs.markFailed(job, e.toString(), properties.maxAttempts());
         } finally {
