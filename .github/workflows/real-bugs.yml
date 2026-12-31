@@ -88,7 +88,17 @@ jobs:
         if: startsWith(inputs.model, 'gemini')
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: test -n "$GEMINI_API_KEY" || { echo '::error::저장소 비밀값 GEMINI_API_KEY 가 없습니다'; exit 1; }
+        run: |
+          test -n "$GEMINI_API_KEY" || { echo '::error::저장소 비밀값 GEMINI_API_KEY 가 없습니다'; exit 1; }
+          # 짧은 질문을 생각 단계별로 보내 응답 시간과 쓴 토큰(생각 토큰 포함)을 남긴다. 답이 안 와도 측정은 계속한다
+          ask() {
+            curl -s -m 300 -o "/tmp/gemini-$1.json" -w "thinking=$1 HTTP %{http_code} %{time_total}초\n" \
+              -H "x-goog-api-key: $GEMINI_API_KEY" -H 'content-type: application/json' \
+              -d '{"contents":[{"parts":[{"text":"Java: int avg(List<Integer> l){int s=0;for(int i=0;i<=l.size();i++)s+=l.get(i);return s/l.size();} List every bug in one short sentence each."}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"'"$1"'"}}}' \
+              "https://generativelanguage.googleapis.com/v1beta/models/$CHAT_MODEL:generateContent" || true
+            jq -c '{thinking: "'"$1"'", usage: .usageMetadata, error: .error}' "/tmp/gemini-$1.json" || true
+          }
+          ask low & ask medium & wait
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
