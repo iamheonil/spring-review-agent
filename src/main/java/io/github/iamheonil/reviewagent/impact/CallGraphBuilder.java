@@ -58,16 +58,13 @@ public final class CallGraphBuilder {
                 .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
 
         Map<String, TypeInfo> types = new HashMap<>();
-        List<Parsed> parsed = new ArrayList<>();
+        // 파일을 두 번 읽는다 (타입 모으기 → 호출 찾기). 한 번에 읽어 모두 들고 있으면 파일이 수천 개인 저장소에서 메모리가 모자란다
         for (Path file : files) {
             String rel = root.relativize(file).toString().replace('\\', '/');
             if (rel.endsWith(".java") && !isTest(rel)) {
-                parseJava(parser, file).ifPresent(cu -> {
-                    parsed.add(new Parsed(rel, cu));
-                    cu.findAll(ClassOrInterfaceDeclaration.class).forEach(c -> types.put(c.getNameAsString(),
-                            new TypeInfo(c.getNameAsString(), c.isInterface(),
-                                    c.getImplementedTypes().stream().map(t -> t.getNameAsString()).toList())));
-                });
+                parseJava(parser, file).ifPresent(cu -> cu.findAll(ClassOrInterfaceDeclaration.class)
+                        .forEach(c -> types.put(c.getNameAsString(), new TypeInfo(c.getNameAsString(), c.isInterface(),
+                                c.getImplementedTypes().stream().map(t -> t.getNameAsString()).toList()))));
             }
         }
 
@@ -75,9 +72,11 @@ public final class CallGraphBuilder {
         Map<String, List<String>> implementors = new HashMap<>();
         types.values().forEach(t -> t.interfaces().forEach(i -> implementors.computeIfAbsent(i, k -> new ArrayList<>()).add(t.name())));
 
-        for (Parsed p : parsed) {
-            for (ClassOrInterfaceDeclaration cls : p.cu().findAll(ClassOrInterfaceDeclaration.class)) {
-                addClass(graph, p.path(), cls, types, implementors);
+        for (Path file : files) {
+            String rel = root.relativize(file).toString().replace('\\', '/');
+            if (rel.endsWith(".java") && !isTest(rel)) {
+                parseJava(parser, file).ifPresent(cu -> cu.findAll(ClassOrInterfaceDeclaration.class)
+                        .forEach(cls -> addClass(graph, rel, cls, types, implementors)));
             }
         }
         for (Path file : files) {
@@ -242,9 +241,6 @@ public final class CallGraphBuilder {
     }
 
     private record TypeInfo(String name, boolean isInterface, List<String> interfaces) {
-    }
-
-    private record Parsed(String path, CompilationUnit cu) {
     }
 
 }
