@@ -1,5 +1,6 @@
 # 공개 Spring 저장소의 실제 버그로 리뷰 에이전트를 잰다. 손으로만 시작한다 (Actions 탭 → Run workflow).
-# 무료 공개 모델을 GitHub 기본 서버(CPU)에서 돌리고, 오래 걸리니 케이스를 나눠 동시에 돌린다. API 키는 쓰지 않는다.
+# 기본은 무료 공개 모델을 GitHub 기본 서버(CPU)에서 돌리고, 오래 걸리니 케이스를 나눠 동시에 돌린다.
+# 모델에 gemini-... 를 넣으면 저장소 비밀값 GEMINI_API_KEY 로 Gemini 를 쓴다. 이때는 API 비용이 든다.
 name: 실제 버그 측정
 
 on:
@@ -16,7 +17,7 @@ on:
         options: [bug, fixed, confirm]
         default: bug
       model:
-        description: Ollama 모델
+        description: Ollama 모델, 또는 gemini-3.8-flash 처럼 Gemini 모델 (비용이 듦)
         default: gpt-oss:20b
       shards:
         description: 몇 개로 나눠 돌릴지
@@ -81,7 +82,13 @@ jobs:
           --health-cmd "pg_isready -U review" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       CHAT_MODEL: ${{ inputs.model }}
+      AI_PROVIDER: ${{ startsWith(inputs.model, 'gemini') && 'gemini' || 'ollama' }}
     steps:
+      - name: Gemini 키 확인
+        if: startsWith(inputs.model, 'gemini')
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: test -n "$GEMINI_API_KEY" || { echo '::error::저장소 비밀값 GEMINI_API_KEY 가 없습니다'; exit 1; }
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
@@ -117,12 +124,14 @@ jobs:
           OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 nohup ollama serve > ollama.log 2>&1 &
           for i in $(seq 1 30); do ollama list > /dev/null 2>&1 && break; sleep 1; done
           ollama pull bge-m3
-          ollama pull "$CHAT_MODEL"
+          if [ "$AI_PROVIDER" = ollama ]; then ollama pull "$CHAT_MODEL"; fi
       - name: 측정
         env:
           TESTS_MODE: 'off'
           REVIEW_BUGS: ${{ inputs.bugs }}
           EVAL_CASES_DIR: ${{ env.EVAL_CASES_DIR }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.model }}
         run: java -Xmx1500m -jar app/*.jar --spring.profiles.active=${{ inputs.kind == 'confirm' && 'confirm' || 'eval' }} --eval.cases-dir="$EVAL_CASES_DIR"
       - name: 결과
         if: always()
@@ -132,4 +141,5 @@ jobs:
           grep -cE 'truncated = 1|truncating' ollama.log || true
           grep -E 'truncated = 1|truncating' ollama.log | head -5 || true
           grep -aE ' eval time|n_decoded' ollama.log | tail -200 | cut -c1-200 || true
+          PGPASSWORD=review psql -h localhost -p 5433 -U review review -c 'SELECT ref, calls, failures, rate_limited, input_tokens, output_tokens FROM ai_key_usage' || true
           free -g; df -h / | tail -1
