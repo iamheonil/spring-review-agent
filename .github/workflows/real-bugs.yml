@@ -132,7 +132,7 @@ jobs:
           EVAL_CASES_DIR: ${{ env.EVAL_CASES_DIR }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model }}
-        run: java -Xmx1500m -jar app/*.jar --spring.profiles.active=${{ inputs.kind == 'confirm' && 'confirm' || 'eval' }} --eval.cases-dir="$EVAL_CASES_DIR"
+        run: java -Xmx${{ startsWith(inputs.model, 'gemini') && '8g' || '1500m' }} -jar app/*.jar --spring.profiles.active=${{ inputs.kind == 'confirm' && 'confirm' || 'eval' }} --eval.cases-dir="$EVAL_CASES_DIR"
       - name: 결과
         if: always()
         run: |
